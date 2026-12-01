@@ -267,7 +267,7 @@ sync_honk_listen_ip
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
 if ! grep -q "honk-oom-guard" /etc/crontabs/root 2>/dev/null; then
-	echo "*/5 * * * * for p in honk-core smartdns dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -n -5 \$pid >/dev/null 2>&1; done; done # honk-oom-guard" >> /etc/crontabs/root
+	echo "*/5 * * * * for p in honk-core smartdns dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # honk-oom-guard" >> /etc/crontabs/root
 fi
 /etc/init.d/cron enable >/dev/null 2>&1 || true
 /etc/init.d/cron restart >/dev/null 2>&1 || true

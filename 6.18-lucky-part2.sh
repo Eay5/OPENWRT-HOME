@@ -187,12 +187,6 @@ rm -f files/etc/init.d/dns-preload 2>/dev/null || true
 rm -f files/etc/config/smartdns 2>/dev/null || true
 rm -f files/etc/config/upnpd 2>/dev/null || true
 
-# Lucky 专属：保留 files/etc/init.d/performance-mode 的 CPU 满血调度、RPS/XPS 与网卡卸载优化，
-# 但移除其中的 disable_ipv6=1，确保 Lucky 的公网 IPv6 DDNS、STUN 穿透与 IPv6 反向代理 100% 正常工作
-if [ -f "files/etc/init.d/performance-mode" ]; then
-    sed -i '/disable_ipv6=1/d' files/etc/init.d/performance-mode
-fi
-
 # 清空默认密码
 sed -i 's/$1$V4UetPzk$CYXluq4wUazHjmCDBCqXF.//g' package/emortal/default-settings/files/99-default-settings 2>/dev/null || true
 sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
@@ -290,7 +284,7 @@ vm.dirty_background_ratio = 5
 # 7. FileBrowser / WebDAV / Emby 大文件双向传输专属优化 (解决断流、超时与 MTU 黑洞卡死)
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_base_mss = 1024
-net.ipv4.tcp_notsent_lowat = 16384
+net.ipv4.tcp_notsent_lowat = 131072
 net.ipv4.tcp_keepalive_time = 300
 net.ipv4.tcp_keepalive_intvl = 15
 net.ipv4.tcp_keepalive_probes = 5
@@ -434,7 +428,7 @@ sed -i '/helloworld/d;/video/d;/passwall/d;/mosdns/d;/openwrt_honk/d;/homeproxy/
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
 if ! grep -q "lucky-watchdog" /etc/crontabs/root 2>/dev/null; then
-    echo "*/5 * * * * [ -z \"\$(pidof lucky)\" ] && /etc/init.d/lucky start >/dev/null 2>&1; for p in lucky dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -n -5 \$pid >/dev/null 2>&1; done; done # lucky-watchdog" >> /etc/crontabs/root
+    echo "*/5 * * * * [ -z \"\$(pidof lucky)\" ] && /etc/init.d/lucky start >/dev/null 2>&1; for p in lucky dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # lucky-watchdog" >> /etc/crontabs/root
 fi
 /etc/init.d/cron enable >/dev/null 2>&1 || true
 /etc/init.d/cron restart >/dev/null 2>&1 || true

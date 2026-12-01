@@ -30,7 +30,7 @@ fi
 # 优化 Dnsmasq 缓存大小与 DHCP 运行性能
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].cachesize='10000'
-	uci -q set dhcp.@dnsmasq[0].dnsforwardmax='1024'
+	uci -q set dhcp.@dnsmasq[0].dnsforwardmax='4096'
 	uci -q set dhcp.@dnsmasq[0].quietdhcp='1'
 	uci -q set dhcp.@dnsmasq[0].authoritative='1'
 	uci -q set dhcp.@dnsmasq[0].ednspacket_max='1232'
@@ -40,7 +40,14 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 fi
 
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
-	uci -q set firewall.@defaults[0].flow_offloading='1'
+	eth_count_init="$(ls /sys/class/net 2>/dev/null | grep -cE '^(eth|en|vi)[0-9]+' || true)"
+	if [ "${eth_count_init:-0}" -le 1 ] && ! uci -q get network.wan >/dev/null 2>&1; then
+		# 单网口旁路由模式关闭 flow_offloading，避免绕过代理打标或单臂非对称流偶发断流
+		uci -q set firewall.@defaults[0].flow_offloading='0'
+	else
+		# 多网口主路由模式开启软件流卸载，显著提升直连吞吐并降低软中断占用
+		uci -q set firewall.@defaults[0].flow_offloading='1'
+	fi
 	uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 	uci -q set firewall.@defaults[0].forward='ACCEPT'
 	uci -q set firewall.@defaults[0].syn_flood='0'
@@ -96,8 +103,6 @@ kernel.sched_autogroup_enabled = 0
 kernel.numa_balancing = 0
 net.core.bpf_jit_enable = 1
 net.core.bpf_jit_harden = 0
-net.core.busy_poll = 50
-net.core.busy_read = 50
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 
@@ -107,7 +112,7 @@ net.ipv4.tcp_slow_start_after_idle = 0
 net.ipv4.tcp_autocorking = 0
 net.ipv4.tcp_no_metrics_save = 1
 net.mptcp.enabled = 1
-net.ipv4.tcp_notsent_lowat = 16384
+net.ipv4.tcp_notsent_lowat = 131072
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_adv_win_scale = 1
 net.ipv4.tcp_max_syn_backlog = 16384
@@ -222,7 +227,7 @@ done
 for proc in dnsmasq smartdns sing-box honk honk-core lucky uhttpd; do
 	for pid in $(pidof "$proc" 2>/dev/null); do
 		[ -w "/proc/$pid/oom_score_adj" ] && echo -900 >"/proc/$pid/oom_score_adj" 2>/dev/null || true
-		renice -n -5 "$pid" >/dev/null 2>&1 || renice -5 "$pid" >/dev/null 2>&1 || true
+		renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true
 	done
 done
 [ -x /etc/init.d/performance-mode ] && /etc/init.d/performance-mode restart >/dev/null 2>&1 || true
@@ -240,7 +245,8 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].rebind_protection='0'
 	uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
 	uci -q set dhcp.@dnsmasq[0].cachesize='10000'
-	uci -q set dhcp.@dnsmasq[0].dns_forward_max='4096'
+	uci -q set dhcp.@dnsmasq[0].dnsforwardmax='4096'
+	uci -q del dhcp.@dnsmasq[0].dns_forward_max 2>/dev/null || true
 	mkdir -p /tmp/resolv.conf.d 2>/dev/null || true
 	if [ ! -s /tmp/resolv.conf.d/resolv.conf.auto ]; then
 		printf "nameserver 223.5.5.5\nnameserver 119.29.29.29\n" > /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null || true
@@ -500,7 +506,6 @@ if uci -q get uhttpd.main >/dev/null 2>&1; then
 	uci -q set uhttpd.main.http_keepalive='20'
 	uci -q set uhttpd.main.network_timeout='60'
 	uci -q set uhttpd.main.script_timeout='120'
-	uci -q set uhttpd.main.ubus_Noauth='0'
 	uci -q commit uhttpd
 fi
 
@@ -512,6 +517,16 @@ fi
 
 # 13. 清理本地编译临时 feed 名称在软件源配置中的残留，确保刷机后执行 apk update 100% 绿灯不报 404
 sed -i '/helloworld/d;/video/d;/passwall/d;/mosdns/d;/openwrt_honk/d;/homeproxy/d;/lucky/d' /etc/apk/repositories.d/* /etc/apk/repositories /etc/opkg/distfeeds.conf 2>/dev/null || true
+
+# 14. 注册每 5 分钟隧道队列 (singtun0/dae*) 与核心进程 (sing-box/dnsmasq/smartdns/uhttpd) 续保守护：
+# 解决 HomeProxy 更新订阅或切换节点重启 sing-box 后，新建的 singtun0 回落为 qlen=500 / rps_cpus=0 单核，以及新 PID 丢失 OOM(-900) 免死保护的问题
+mkdir -p /etc/crontabs
+touch /etc/crontabs/root
+if ! grep -q "tun-daemon-guard" /etc/crontabs/root 2>/dev/null; then
+	echo "*/5 * * * * c=\$(nproc 2>/dev/null || echo 1); m=\$(printf '%x' \$(( (1 << (c > 31 ? 31 : c)) - 1 ))); for d in /sys/class/net/singtun* /sys/class/net/tun* /sys/class/net/dae*; do [ -d \"\$d\" ] || continue; n=\${d##*/}; [ \"\$(cat \"\$d/tx_queue_len\" 2>/dev/null)\" = \"4096\" ] || ip link set dev \"\$n\" txqueuelen 4096 gro_max_size 65536 gso_max_size 65536 >/dev/null 2>&1; [ -w \"\$d/queues/rx-0/rps_cpus\" ] && echo \"\$m\" >\"\$d/queues/rx-0/rps_cpus\" 2>/dev/null; [ -w \"\$d/queues/rx-0/rps_flow_cnt\" ] && echo 32768 >\"\$d/queues/rx-0/rps_flow_cnt\" 2>/dev/null; done; for p in sing-box dnsmasq smartdns uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # tun-daemon-guard" >> /etc/crontabs/root
+fi
+/etc/init.d/cron enable >/dev/null 2>&1 || true
+/etc/init.d/cron restart >/dev/null 2>&1 || true
 
 sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1 || true
 
