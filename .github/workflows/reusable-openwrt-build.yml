@@ -105,7 +105,7 @@ env:
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
-  CCACHE_MAXSIZE: 2G
+  CCACHE_MAXSIZE: 1.5G
   CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
   CCACHE_NOHASHDIR: "true"
   CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
@@ -209,11 +209,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: openwrt/dl
-          key: ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.dl_scope }}-${{ github.run_id }}
+          key: ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.dl_scope }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.dl_scope }}-
-            ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.CONFIG_FILE }}-
-            ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ steps.cache_scope.outputs.dl_scope }}-
+            ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.dl_scope }}-
+            ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-
             ${{ runner.os }}-openwrt-dl-
 
@@ -242,11 +241,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}-${{ github.run_id }}
+          key: ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}-
-            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
-            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.ccache_scope }}-
+            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-
             ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-openwrt-ccache-
 
@@ -793,7 +790,7 @@ jobs:
           key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
 
       - name: Save ccache
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/.ccache
