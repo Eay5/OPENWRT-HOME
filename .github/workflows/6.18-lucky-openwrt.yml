@@ -49,7 +49,7 @@ env:
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
-  CCACHE_MAXSIZE: 4G
+  CCACHE_MAXSIZE: 2G
   CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
   CCACHE_NOHASHDIR: "true"
   CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
@@ -175,7 +175,7 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: ${{ runner.os }}-openwrt-toolchain-x86_64-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}
+          key: ${{ runner.os }}-openwrt-toolchain-x86_64-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-${{ steps.cache_scope.outputs.toolchain_hash }}
 
       - name: Restore ccache
         id: restore_ccache
@@ -596,14 +596,10 @@ jobs:
           esac
 
       - name: Build tools and toolchain
+        if: steps.restore_toolchain_cache.outputs.cache-hit != 'true'
         run: |
           cd openwrt
           JOBS=$(( $(nproc) + 1 ))
-          if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
-            echo "⚡ Toolchain cache hit! Refreshing stamp timestamps to skip rebuild..."
-            find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
-          fi
-
           echo "Building tools (-j${JOBS})..."
           if ! make tools/install -j"${JOBS}" 2>&1 | tee tools_install.log; then
             echo "Parallel tools build failed, retrying with single job..."
@@ -675,6 +671,11 @@ jobs:
           echo "=== Pre-compile Disk Space ==="
           df -hT .
 
+          if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
+            echo "⚡ Toolchain cache hit! Refreshing staging stamps newer than .config to skip tools/toolchain rebuild..."
+            find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
+          fi
+
           echo "Starting build with ${JOBS} threads"
           if make -j"${JOBS}" 2>&1 | tee build.log; then
             echo "Build succeeded"
@@ -741,23 +742,31 @@ jobs:
         if: env.status == 'success'
         run: |
           kernel_version=""
-          kernel_file="openwrt/include/kernel-${KERNEL_SERIES}"
-          [ ! -f "${kernel_file}" ] && kernel_file="openwrt/target/linux/generic/kernel-${KERNEL_SERIES}"
+          # 1. 优先直接读取刚编译生成的内核精确版本文件 (例如 6.18.60)
+          rel_file="$(find openwrt/build_dir/target-* -maxdepth 4 -path '*/linux-*/include/config/kernel.release' -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "${rel_file}" ] && [ -s "${rel_file}" ]; then
+            kernel_version="$(tr -d '\r\n ' < "${rel_file}" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          fi
 
-          if [ -f "${kernel_file}" ]; then
-            kernel_pattern="${KERNEL_SERIES//./\\.}"
-            kernel_version="$(sed -n "s/^LINUX_VERSION-${kernel_pattern}[[:space:]]*[:?]?=[[:space:]]*//p" "${kernel_file}" 2>/dev/null | head -n 1 | tr -d '\r')"
+          # 2. 回退读取 OpenWrt 源码 include/kernel-6.18（使用 sed -nE 正确匹配 = / := / ?=）
+          if [ -z "${kernel_version}" ]; then
+            kernel_file="openwrt/include/kernel-${KERNEL_SERIES}"
+            [ ! -f "${kernel_file}" ] && kernel_file="openwrt/target/linux/generic/kernel-${KERNEL_SERIES}"
+            if [ -f "${kernel_file}" ]; then
+              kernel_pattern="${KERNEL_SERIES//./\\.}"
+              kernel_version="$(sed -nE "s/^LINUX_VERSION-${kernel_pattern}[[:space:]]*[:?]?=[[:space:]]*//p" "${kernel_file}" 2>/dev/null | head -n 1 | tr -d '\r ')"
+            fi
           fi
 
           if [ -z "${kernel_version}" ]; then
-            patchver="$(sed -n 's/^KERNEL_PATCHVER:=//p' openwrt/target/linux/x86/Makefile 2>/dev/null | head -n 1 | tr -d '\r')"
+            patchver="$(sed -nE 's/^KERNEL_PATCHVER[[:space:]]*[:?]?=[[:space:]]*//p' openwrt/target/linux/x86/Makefile 2>/dev/null | head -n 1 | tr -d '\r ')"
             if [ -n "${patchver}" ]; then
               p_file="openwrt/include/kernel-${patchver}"
               [ ! -f "${p_file}" ] && p_file="openwrt/target/linux/generic/kernel-${patchver}"
               if [ -f "${p_file}" ]; then
                 p_pat="${patchver//./\\.}"
-                kernel_version="$(sed -n "s/^LINUX_VERSION-${p_pat}[[:space:]]*[:?]?=[[:space:]]*//p" "${p_file}" 2>/dev/null | head -n 1 | tr -d '\r')"
-                [ -n "${kernel_version}" ] && kernel_version="${patchver}.${kernel_version}"
+                k_sub="$(sed -nE "s/^LINUX_VERSION-${p_pat}[[:space:]]*[:?]?=[[:space:]]*//p" "${p_file}" 2>/dev/null | head -n 1 | tr -d '\r ')"
+                [ -n "${k_sub}" ] && kernel_version="${patchver}${k_sub}"
               fi
             fi
           fi
@@ -903,7 +912,7 @@ jobs:
             echo "### 📦 核心组件与插件构建版本"
             echo "| 组件名称 | 生成的安装包 (APK/IPK) | 源码/编译器版本 |"
             echo "| :--- | :--- | :--- |"
-            echo "| **Linux 内核** | \`kernel-${KERNEL_VERSION}\` | \`${KERNEL_SERIES}\` |"
+            echo "| **Linux 内核** | \`kernel-${KERNEL_VERSION}\` | \`Linux ${KERNEL_VERSION}\` |"
             echo "| **Golang 编译器** | - | \`Go ${GO_MAKE_VER:-未知}\` (GOAMD64=v2) |"
             echo "| **Dnsmasq-full** | \`${DNSMASQ_PKG:-未找到}\` | - |"
             [ -n "${ARGON_PKG}" ] && echo "| **Argon 主题** | \`${ARGON_PKG}\` | - |"
