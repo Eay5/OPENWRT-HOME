@@ -518,15 +518,37 @@ fi
 # 13. 清理本地编译临时 feed 名称在软件源配置中的残留，确保刷机后执行 apk update 100% 绿灯不报 404
 sed -i '/helloworld/d;/video/d;/passwall/d;/mosdns/d;/openwrt_honk/d;/homeproxy/d;/lucky/d' /etc/apk/repositories.d/* /etc/apk/repositories /etc/opkg/distfeeds.conf 2>/dev/null || true
 
-# 14. 注册每 5 分钟隧道队列 (singtun0/dae*) 与核心进程 (sing-box/dnsmasq/smartdns/uhttpd) 续保守护：
+# 14. 注册独立守护脚本 /usr/bin/tun-daemon-guard 与每 5 分钟定时续保：
+# （独立脚本规避 crond 将 crontab 中的 '%' 误解析为换行符的经典陷阱）
 # 解决 HomeProxy 更新订阅或切换节点重启 sing-box 后，新建的 singtun0 回落为 qlen=500 / rps_cpus=0 单核，以及新 PID 丢失 OOM(-900) 免死保护的问题
+cat << 'GUARD_EOF' > /usr/bin/tun-daemon-guard
+#!/bin/sh
+c="$(nproc 2>/dev/null || echo 1)"
+[ "$c" -gt 31 ] 2>/dev/null && c=31
+m="$(printf '%x' $(( (1 << c) - 1 )))"
+for d in /sys/class/net/singtun* /sys/class/net/tun* /sys/class/net/dae*; do
+	[ -d "$d" ] || continue
+	n="${d##*/}"
+	[ "$(cat "$d/tx_queue_len" 2>/dev/null)" = "4096" ] || ip link set dev "$n" txqueuelen 4096 gro_max_size 65536 gso_max_size 65536 >/dev/null 2>&1 || ip link set dev "$n" txqueuelen 4096 >/dev/null 2>&1 || true
+	[ -w "$d/queues/rx-0/rps_cpus" ] && echo "$m" >"$d/queues/rx-0/rps_cpus" 2>/dev/null || true
+	[ -w "$d/queues/rx-0/rps_flow_cnt" ] && echo 32768 >"$d/queues/rx-0/rps_flow_cnt" 2>/dev/null || true
+done
+for p in sing-box dnsmasq smartdns uhttpd; do
+	for pid in $(pidof "$p" 2>/dev/null); do
+		[ -w "/proc/$pid/oom_score_adj" ] && echo -900 >"/proc/$pid/oom_score_adj" 2>/dev/null || true
+		renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true
+	done
+done
+GUARD_EOF
+chmod +x /usr/bin/tun-daemon-guard
+
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
-if ! grep -q "tun-daemon-guard" /etc/crontabs/root 2>/dev/null; then
-	echo "*/5 * * * * c=\$(nproc 2>/dev/null || echo 1); m=\$(printf '%x' \$(( (1 << (c > 31 ? 31 : c)) - 1 ))); for d in /sys/class/net/singtun* /sys/class/net/tun* /sys/class/net/dae*; do [ -d \"\$d\" ] || continue; n=\${d##*/}; [ \"\$(cat \"\$d/tx_queue_len\" 2>/dev/null)\" = \"4096\" ] || ip link set dev \"\$n\" txqueuelen 4096 gro_max_size 65536 gso_max_size 65536 >/dev/null 2>&1; [ -w \"\$d/queues/rx-0/rps_cpus\" ] && echo \"\$m\" >\"\$d/queues/rx-0/rps_cpus\" 2>/dev/null; [ -w \"\$d/queues/rx-0/rps_flow_cnt\" ] && echo 32768 >\"\$d/queues/rx-0/rps_flow_cnt\" 2>/dev/null; done; for p in sing-box dnsmasq smartdns uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # tun-daemon-guard" >> /etc/crontabs/root
-fi
+sed -i '/tun-daemon-guard/d' /etc/crontabs/root 2>/dev/null || true
+echo "*/5 * * * * /usr/bin/tun-daemon-guard # tun-daemon-guard" >> /etc/crontabs/root
 /etc/init.d/cron enable >/dev/null 2>&1 || true
 /etc/init.d/cron restart >/dev/null 2>&1 || true
+/usr/bin/tun-daemon-guard >/dev/null 2>&1 || true
 
 sysctl -p /etc/sysctl.d/99-performance.conf >/dev/null 2>&1 || true
 
