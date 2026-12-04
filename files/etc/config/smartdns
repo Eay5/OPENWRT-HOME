@@ -48,7 +48,7 @@ config ip-rule
 	option enabled '1'
 
 # ==============================================================================
-# 【国内科技公司顶级公共 DNS 矩阵】(server_group 'china'，纯科技大厂无运营商劫持)
+# 【国内科技公司精选高速公共 DNS 矩阵】(server_group 'china'，精简 8 个顶级低延迟上游，避免 20+ 上游并发冗余)
 # ==============================================================================
 
 # 1. 阿里巴巴 (AliDNS - 淘宝/天猫/阿里云/优酷/高德生态最佳)
@@ -70,14 +70,6 @@ config server
 
 config server
 	option enabled '1'
-	option name 'AliDNS-TCP'
-	option type 'tcp'
-	option ip '223.5.5.5'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
 	option name 'AliDNS-DoT'
 	option type 'tls'
 	option ip '223.5.5.5'
@@ -85,7 +77,7 @@ config server
 	option server_group 'china'
 	option blacklist_ip '0'
 
-# 2. 腾讯科技 (DNSPod - 微信/QQ/腾讯视频/腾讯游戏王者荣耀生态最佳)
+# 2. 腾讯科技 (DNSPod - 微信/QQ/腾讯视频/腾讯游戏生态最佳)
 config server
 	option enabled '1'
 	option name 'Tencent-1'
@@ -99,23 +91,6 @@ config server
 	option name 'Tencent-2'
 	option type 'udp'
 	option ip '119.28.28.28'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name 'Tencent-TCP'
-	option type 'tcp'
-	option ip '119.29.29.29'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name 'Tencent-DoT'
-	option type 'tls'
-	option ip '1.12.12.12'
-	option port '853'
 	option server_group 'china'
 	option blacklist_ip '0'
 
@@ -142,91 +117,6 @@ config server
 	option type 'tls'
 	option ip '180.184.1.1'
 	option port '853'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-# 4. 百度科技 (Baidu DNS - 百度搜索/爱奇艺/百度网盘专属加速)
-config server
-	option enabled '1'
-	option name 'Baidu-DNS'
-	option type 'udp'
-	option ip '180.76.76.76'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-# 5. 360 安全科技 (360 DNS - 国内安全大厂安全防护)
-config server
-	option enabled '1'
-	option name '360-Safe-1'
-	option type 'udp'
-	option ip '101.226.4.6'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name '360-Safe-2'
-	option type 'udp'
-	option ip '218.30.118.6'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-# 6. 南京信风科技 (114DNS - 纯净无劫持公共 DNS)
-config server
-	option enabled '1'
-	option name '114DNS-1'
-	option type 'udp'
-	option ip '114.114.114.114'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name '114DNS-2'
-	option type 'udp'
-	option ip '114.114.115.115'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-# 7. 微步在线安全科技 (OneDNS - 专业企业级安全阻断威胁)
-config server
-	option enabled '1'
-	option name 'OneDNS-1'
-	option type 'udp'
-	option ip '117.50.22.22'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name 'OneDNS-2'
-	option type 'udp'
-	option ip '52.80.66.66'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-# 8. 中国互联网络信息中心 (CNNIC DNS - 国家顶级权威中立 DNS)
-config server
-	option enabled '1'
-	option name 'CNNIC-1'
-	option type 'udp'
-	option ip '1.2.4.8'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name 'CNNIC-2'
-	option type 'udp'
-	option ip '210.2.4.8'
-	option server_group 'china'
-	option blacklist_ip '0'
-
-config server
-	option enabled '1'
-	option name 'CNNIC-Beijing'
-	option type 'udp'
-	option ip '1.8.8.8'
 	option server_group 'china'
 	option blacklist_ip '0'
 

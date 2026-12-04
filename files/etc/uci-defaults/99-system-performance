@@ -67,7 +67,7 @@ if uci -q get system.@system[0] >/dev/null 2>&1; then
 	uci -q set system.@system[0].log_size='512'
 	uci -q set system.@system[0].log_buffer_size='512'
 	uci -q set system.@system[0].conloglevel='4'
-	uci -q set system.@system[0].cronloglevel='8'
+	uci -q set system.@system[0].cronloglevel='9'
 	uci -q commit system
 fi
 
@@ -467,10 +467,10 @@ if [ -x /etc/init.d/dns-preload ]; then
 	/etc/init.d/dns-preload enable >/dev/null 2>&1 || true
 fi
 
-# 10. UPnP IGD & PCP/NAT-PMP 默认全部开启，并放行全端口 (0-65535 allow)：
-# 广播速率上限提升至 2.5Gbps 下行 / 1Gbps 上行，保障主机游戏 NAT1 与 PT 满速打洞
+# 10. UPnP IGD & PCP/NAT-PMP 主路由/旁路由自适应管理：
+# - 主路由模式（多网口有 WAN）：默认开启并放行 0-65535 全端口，广播速率上限 2.5Gbps 下行 / 1Gbps 上行，保障主机游戏 NAT1 与 PT 满速打洞
+# - 旁路由模式（单网口无 WAN）：自动关闭并禁用 miniupnpd，避免无公网/WAN 口时持续报 "Reserved / private IP" 与内网事件通知超时刷屏
 if uci -q get upnpd.config >/dev/null 2>&1; then
-	uci -q set upnpd.config.enabled='1'
 	uci -q set upnpd.config.enable_upnp='1'
 	uci -q set upnpd.config.enable_natpmp='1'
 	uci -q set upnpd.config.secure_mode='1'
@@ -491,10 +491,20 @@ if uci -q get upnpd.config >/dev/null 2>&1; then
 	uci -q set upnpd.@perm_rule[-1].int_ports='0-65535'
 	uci -q set upnpd.@perm_rule[-1].comment='Allow all ports 0-65535'
 
-	uci -q commit upnpd
-	if [ -x /etc/init.d/miniupnpd ]; then
-		/etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
-		/etc/init.d/miniupnpd restart >/dev/null 2>&1 || true
+	if [ "$is_bypass_mode" = "1" ]; then
+		uci -q set upnpd.config.enabled='0'
+		uci -q commit upnpd
+		if [ -x /etc/init.d/miniupnpd ]; then
+			/etc/init.d/miniupnpd stop >/dev/null 2>&1 || true
+			/etc/init.d/miniupnpd disable >/dev/null 2>&1 || true
+		fi
+	else
+		uci -q set upnpd.config.enabled='1'
+		uci -q commit upnpd
+		if [ -x /etc/init.d/miniupnpd ]; then
+			/etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
+			/etc/init.d/miniupnpd restart >/dev/null 2>&1 || true
+		fi
 	fi
 fi
 
@@ -541,6 +551,19 @@ for p in sing-box dnsmasq smartdns uhttpd; do
 done
 GUARD_EOF
 chmod +x /usr/bin/tun-daemon-guard
+
+# 注册 netlink 热插拔钩子：当 singtun*/tun*/dae* 新建时 0 秒即时触发调优，消除 5 分钟 cron 空窗
+mkdir -p /etc/hotplug.d/net
+cat << 'NET_HOTPLUG_EOF' > /etc/hotplug.d/net/99-tun-daemon-guard
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+case "$INTERFACE" in
+	singtun*|tun*|dae*)
+		[ -x /usr/bin/tun-daemon-guard ] && /usr/bin/tun-daemon-guard >/dev/null 2>&1 &
+		;;
+esac
+NET_HOTPLUG_EOF
+chmod +x /etc/hotplug.d/net/99-tun-daemon-guard
 
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
