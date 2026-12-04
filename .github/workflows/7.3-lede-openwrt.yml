@@ -238,7 +238,14 @@ jobs:
           ensure_config CONFIG_PACKAGE_luci-app-wol n
           ensure_config CONFIG_PACKAGE_etherwake n
           ensure_config CONFIG_PACKAGE_luci-app-ssr-plus n
-          ensure_config CONFIG_PACKAGE_luci-app-turboacc n
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc y
+          ensure_config CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn y
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_OFFLOADING y
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_BBR_CCA y
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_SHORTCUT_FE n
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_SHORTCUT_FE_CM n
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_SHORTCUT_FE_DRV n
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc_INCLUDE_NFT_FULLCONE n
           ensure_config CONFIG_PACKAGE_luci-app-nlbwmon n
           ensure_config CONFIG_PACKAGE_autosamba n
           ensure_config CONFIG_PACKAGE_ksmbd-server n
@@ -250,6 +257,7 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'luci-app-homeproxy was dropped'; exit 1; }
           grep -q '^CONFIG_PACKAGE_sing-box=y' .config || { echo 'sing-box was dropped'; exit 1; }
           grep -q '^CONFIG_PACKAGE_luci-app-smartdns=y' .config || { echo 'luci-app-smartdns was dropped'; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci-app-turboacc=y' .config || { echo 'luci-app-turboacc was dropped'; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol was unexpectedly enabled'; exit 1; }
 
       - name: Build tools and toolchain
@@ -426,7 +434,7 @@ jobs:
             - **源码仓库**: https://github.com/coolsnowwolf/lede (`master`)
             - **内核版本**: Linux `${{ env.KERNEL_VERSION }}`
             - **包管理器**: LEDE 原生 `opkg`
-            - **核心插件**: HomeProxy (Sing-box) + SmartDNS (PikuZheng) + Argon 主题 + MiniUPnPd
+            - **核心插件**: HomeProxy (Sing-box) + SmartDNS (PikuZheng) + Turbo ACC + Argon 主题 + MiniUPnPd
             - **构建时间**: ${{ env.BUILD_TIME_DISPLAY }}
           files: |
             ${{ env.FIRMWARE }}/*

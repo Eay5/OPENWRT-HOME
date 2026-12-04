@@ -195,4 +195,11 @@ for singbox_mk in feeds/packages/net/sing-box/Makefile package/feeds/packages/si
 done
 echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v2)"
 
+echo "=== [LEDE 7.3 Part 1] 拉取适配 fw4/nftables 的 luci-app-turboacc (chenmozhijin/turboacc) ==="
+rm -rf /tmp/turboacc-src package/luci-app-turboacc feeds/luci/applications/luci-app-turboacc package/feeds/luci/luci-app-turboacc 2>/dev/null || true
+safe_git_clone "https://github.com/chenmozhijin/turboacc.git" "/tmp/turboacc-src" "luci"
+cp -rf /tmp/turboacc-src/luci-app-turboacc package/luci-app-turboacc
+rm -rf /tmp/turboacc-src
+echo "luci-app-turboacc (fw4/nftables) added to package/luci-app-turboacc."
+
 echo "=== [LEDE 7.3 Part 1] 完成 ==="
