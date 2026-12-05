@@ -118,30 +118,6 @@ if os.path.isfile(def_config):
 print("Patched HomeProxy for LEDE 7.3.")
 PYEOF
 
-echo "=== [LEDE 7.3 Part 1] 补充 sing-geoip 与 sing-geosite 包 (LEDE packages 仓库未收录) ==="
-rm -rf /tmp/imw-packages-geo package/sing-geoip package/sing-geosite 2>/dev/null || true
-git clone --depth 1 --filter=blob:none --sparse https://github.com/immortalwrt/packages.git /tmp/imw-packages-geo
-git -C /tmp/imw-packages-geo sparse-checkout set net/sing-geoip net/sing-geosite
-cp -rf /tmp/imw-packages-geo/net/sing-geoip package/sing-geoip
-cp -rf /tmp/imw-packages-geo/net/sing-geosite package/sing-geosite
-rm -rf /tmp/imw-packages-geo
-
-geoip_tag="$(git ls-remote --tags --refs https://github.com/SagerNet/sing-geoip.git 2>/dev/null | grep -oE 'refs/tags/[0-9]{8,}$' | sed 's#refs/tags/##' | sort -V | tail -n 1 || true)"
-if [ -n "${geoip_tag}" ] && [ -f package/sing-geoip/Makefile ]; then
-    sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${geoip_tag}/g" package/sing-geoip/Makefile
-    sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/sing-geoip/Makefile
-    sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/sing-geoip/Makefile 2>/dev/null || true
-    echo "sing-geoip pinned: ${geoip_tag}"
-fi
-
-geosite_tag="$(git ls-remote --tags --refs https://github.com/SagerNet/sing-geosite.git 2>/dev/null | grep -oE 'refs/tags/[0-9]{8,}$' | sed 's#refs/tags/##' | sort -V | tail -n 1 || true)"
-if [ -n "${geosite_tag}" ] && [ -f package/sing-geosite/Makefile ]; then
-    sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${geosite_tag}/g" package/sing-geosite/Makefile
-    sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/sing-geosite/Makefile
-    sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/sing-geosite/Makefile 2>/dev/null || true
-    echo "sing-geosite pinned: ${geosite_tag}"
-fi
-
 echo "=== [LEDE 7.3 Part 1] 同步 SmartDNS (PikuZheng 增强上游) ==="
 rm -rf feeds/luci/applications/luci-app-smartdns package/feeds/luci/luci-app-smartdns 2>/dev/null || true
 rm -rf feeds/packages/net/smartdns package/feeds/packages/smartdns package/smartdns package/luci-app-smartdns 2>/dev/null || true

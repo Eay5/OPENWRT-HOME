@@ -225,8 +225,6 @@ jobs:
           ensure_config CONFIG_PACKAGE_luci-app-homeproxy y
           ensure_config CONFIG_PACKAGE_luci-i18n-homeproxy-zh-cn y
           ensure_config CONFIG_PACKAGE_sing-box y
-          ensure_config CONFIG_PACKAGE_sing-geoip y
-          ensure_config CONFIG_PACKAGE_sing-geosite y
           ensure_config CONFIG_PACKAGE_smartdns y
           ensure_config CONFIG_PACKAGE_smartdns-ui n
           ensure_config CONFIG_PACKAGE_luci-app-smartdns y
