@@ -6,10 +6,10 @@ target_kernel_series="7.3"
 target_default_ip="192.168.0.233"
 target_hostname="EAY"
 
-echo "=== [LEDE 7.3 Part 2] 应用基础系统与内核配置 ==="
+echo "=== [LEDE 7.3 Part 2] 应用基础系统配置 (遵循 LEDE 官方 CONFIG_TESTING_KERNEL=y 启用 7.3) ==="
 
-# 1. 强制将 x86 目标默认内核切换为 7.3 (LEDE 的 KERNEL_TESTING_PATCHVER:=7.3)
-sed -i "s/^KERNEL_PATCHVER:=.*/KERNEL_PATCHVER:=${target_kernel_series}/g" target/linux/x86/Makefile
+# 1. 不强行篡改 target/linux/x86/Makefile 的 KERNEL_PATCHVER，保持 LEDE 原生 KERNEL_PATCHVER:=6.18 与 KERNEL_TESTING_PATCHVER:=7.3，
+#    由 .config 中的 CONFIG_TESTING_KERNEL=y 按 LEDE 官方规范自动启用 Linux 7.3 测试内核。
 
 # 2. 修改默认后台 IP、主机名、时区与中国 NTP 授时
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate

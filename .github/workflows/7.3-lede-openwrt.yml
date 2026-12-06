@@ -84,13 +84,14 @@ jobs:
           df -hT
           free -h
 
-          echo "=== 2. Installing dependencies ==="
-          sudo -E apt -y --no-install-recommends install build-essential flex bison g++ gawk \
-            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
-            python3-setuptools rsync swig unzip zlib1g-dev file wget curl jq pigz zstd \
-            python3-pyelftools libpython3-dev ccache \
-            libelf-dev pkg-config device-tree-compiler libgmp3-dev libmpc-dev libfuse-dev \
-            autoconf automake libtool cmake ninja-build meson python3-pip
+          echo "=== 2. Installing official coolsnowwolf/lede README dependencies ==="
+          sudo -E apt -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
+            genisoimage git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool llvm lrzsz libnsl-dev ninja-build p7zip p7zip-full patch pkgconf \
+            python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion \
+            swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev jq pigz zstd
           sudo ln -sf "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}" /etc/localtime
           echo "${TZ:-Asia/Shanghai}" | sudo tee /etc/timezone >/dev/null
           echo "BUILD_ID=$(date +%Y%m%d%H%M%S)-$RANDOM" >> "$GITHUB_ENV"
@@ -118,8 +119,6 @@ jobs:
         run: |
           echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
           echo "ccache_scope=$(date +%G%V)" >> "$GITHUB_OUTPUT"
-          tc_hash="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain 2>/dev/null | sha256sum | cut -c1-16)"
-          echo "toolchain_hash=${tc_hash:-default}" >> "$GITHUB_OUTPUT"
 
       - name: Restore download cache
         id: restore_dl_cache
@@ -136,16 +135,6 @@ jobs:
         run: |
           dl_before="$(find openwrt/dl -type f 2>/dev/null | wc -l)"
           echo "DL_COUNT_BEFORE=${dl_before}" >> "$GITHUB_ENV"
-
-      - name: Restore toolchain cache
-        id: restore_toolchain_cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
-            openwrt/staging_dir/toolchain-*
-          key: ${{ runner.os }}-lede-toolchain-x86_64-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}
 
       - name: Restore ccache
         id: restore_ccache
@@ -177,13 +166,13 @@ jobs:
       - name: Install feed packages
         run: |
           cd openwrt
-          ./scripts/feeds install -a -f
+          ./scripts/feeds install -a
 
           # 清理与本地 package/ 覆盖包同名的 feed 软链接，确保 100% 编译我们在 Part 1 拉取的最新版本
           rm -rf package/feeds/luci/luci-theme-argon package/feeds/luci/luci-app-argon-config 2>/dev/null || true
           rm -rf package/feeds/luci/luci-app-homeproxy package/feeds/*/luci-app-homeproxy 2>/dev/null || true
           rm -rf package/feeds/packages/smartdns package/feeds/luci/luci-app-smartdns package/feeds/*/smartdns package/feeds/*/luci-app-smartdns 2>/dev/null || true
-          rm -rf package/feeds/packages/sing-geoip package/feeds/packages/sing-geosite 2>/dev/null || true
+          rm -rf package/feeds/luci/luci-app-turboacc package/feeds/*/luci-app-turboacc 2>/dev/null || true
 
       - name: Load custom config & files (Part 2)
         run: |
@@ -258,65 +247,29 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-turboacc=y' .config || { echo 'luci-app-turboacc was dropped'; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol was unexpectedly enabled'; exit 1; }
 
-      - name: Build tools and toolchain
-        if: steps.restore_toolchain_cache.outputs.cache-hit != 'true'
-        run: |
-          cd openwrt
-          JOBS=$(( $(nproc) + 1 ))
-          echo "Building tools (-j${JOBS})..."
-          if ! make tools/install -j"${JOBS}" 2>&1 | tee tools_install.log; then
-            make tools/install -j1 V=s 2>&1 | tee -a tools_install.log
-          fi
-          echo "Building toolchain (-j${JOBS})..."
-          if ! make toolchain/install -j"${JOBS}" 2>&1 | tee toolchain_install.log; then
-            make toolchain/install -j1 V=s 2>&1 | tee -a toolchain_install.log
-          fi
-          find build_dir/toolchain-* -type f \( -name "*.o" -o -name "*.la" -o -name "*.lo" \) -delete 2>/dev/null || true
-
-      - name: Save toolchain cache
-        if: success() && steps.restore_toolchain_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
-            openwrt/staging_dir/toolchain-*
-          key: ${{ steps.restore_toolchain_cache.outputs.cache-primary-key }}
-
-      - name: SSH connection to Actions
-        if: github.event.inputs.ssh == 'true'
-        uses: P3TERX/ssh2actions@v1.0.0
-        env:
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-
-      - name: Download packages
+      - name: Download packages (LEDE official flow)
         run: |
           cd openwrt
           for i in 1 2 3 4 5; do
             echo "=== Download attempt $i/5 ==="
-            make download -j16 2>&1 | tee -a download.log && break
+            make download -j8 2>&1 | tee -a download.log && break
             find dl -path 'dl/go-mod-cache' -prune -o -type f -size -1024c -exec rm -f {} \;
             sleep 10
           done
           find dl -path 'dl/go-mod-cache' -prune -o -type f -size -1024c -exec rm -f {} \;
 
-      - name: Compile firmware
+      - name: Compile firmware (LEDE official flow)
         run: |
           set -o pipefail
           cd openwrt
-          JOBS=$(( $(nproc) + 1 ))
-          if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
-            echo "⚡ Toolchain cache hit! Refreshing staging stamps..."
-            find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
-          fi
-
+          JOBS="$(nproc)"
+          echo "Starting LEDE 7.3 build with -j${JOBS} (fallback: make V=s -j1)..."
           if make -j"${JOBS}" 2>&1 | tee build.log; then
             echo "Build succeeded"
-          elif make -j1 V=s 2>&1 | tee -a build.log; then
+          elif make V=s -j1 2>&1 | tee -a build.log; then
             echo "Single-thread retry succeeded"
           else
-            tail -n 60 build.log 2>/dev/null || true
+            tail -n 80 build.log 2>/dev/null || true
             exit 1
           fi
 
