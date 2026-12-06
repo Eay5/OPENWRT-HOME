@@ -361,7 +361,7 @@ if uci -q get system.@system[0] >/dev/null 2>&1; then
     uci -q set system.@system[0].log_size='512'
     uci -q set system.@system[0].log_buffer_size='512'
     uci -q set system.@system[0].conloglevel='4'
-    uci -q set system.@system[0].cronloglevel='8'
+    uci -q set system.@system[0].cronloglevel='9'
     uci -q commit system
 fi
 
@@ -424,14 +424,25 @@ if uci -q get uhttpd.main >/dev/null 2>&1; then
 fi
 sed -i '/helloworld/d;/video/d;/passwall/d;/mosdns/d;/openwrt_honk/d;/homeproxy/d;/lucky/d' /etc/apk/repositories.d/* /etc/apk/repositories /etc/opkg/distfeeds.conf 2>/dev/null || true
 
-# 10. 注册每 5 分钟 Lucky 进程自愈守护与 OOM(-900)/Nice(-5) 续保（防止 Lucky 在线自更新重启后丢失免死保护）
+# 10. 注册独立脚本 /usr/bin/lucky-watchdog 与每 5 分钟自愈守护（避免行内 crontab 刷屏与特殊字符截断）
+cat << 'WD_EOF' > /usr/bin/lucky-watchdog
+#!/bin/sh
+[ -z "$(pidof lucky)" ] && /etc/init.d/lucky start >/dev/null 2>&1
+for p in lucky dnsmasq uhttpd; do
+    for pid in $(pidof "$p" 2>/dev/null); do
+        [ -w "/proc/$pid/oom_score_adj" ] && echo -900 >"/proc/$pid/oom_score_adj" 2>/dev/null || true
+        renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true
+    done
+done
+WD_EOF
+chmod +x /usr/bin/lucky-watchdog
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
-if ! grep -q "lucky-watchdog" /etc/crontabs/root 2>/dev/null; then
-    echo "*/5 * * * * [ -z \"\$(pidof lucky)\" ] && /etc/init.d/lucky start >/dev/null 2>&1; for p in lucky dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # lucky-watchdog" >> /etc/crontabs/root
-fi
+sed -i '/lucky-watchdog/d' /etc/crontabs/root 2>/dev/null || true
+echo "*/5 * * * * /usr/bin/lucky-watchdog # lucky-watchdog" >> /etc/crontabs/root
 /etc/init.d/cron enable >/dev/null 2>&1 || true
 /etc/init.d/cron restart >/dev/null 2>&1 || true
+/usr/bin/lucky-watchdog >/dev/null 2>&1 || true
 
 sysctl -p /etc/sysctl.d/99-lucky-inbound.conf >/dev/null 2>&1 || true
 exit 0
