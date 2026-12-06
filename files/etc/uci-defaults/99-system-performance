@@ -543,7 +543,7 @@ for d in /sys/class/net/singtun* /sys/class/net/tun* /sys/class/net/dae*; do
 	[ -w "$d/queues/rx-0/rps_cpus" ] && echo "$m" >"$d/queues/rx-0/rps_cpus" 2>/dev/null || true
 	[ -w "$d/queues/rx-0/rps_flow_cnt" ] && echo 32768 >"$d/queues/rx-0/rps_flow_cnt" 2>/dev/null || true
 done
-for p in sing-box dnsmasq smartdns uhttpd; do
+for p in sing-box honk-core dnsmasq smartdns uhttpd; do
 	for pid in $(pidof "$p" 2>/dev/null); do
 		[ -w "/proc/$pid/oom_score_adj" ] && echo -900 >"/proc/$pid/oom_score_adj" 2>/dev/null || true
 		renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true

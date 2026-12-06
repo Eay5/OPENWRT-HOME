@@ -263,14 +263,24 @@ sync_honk_listen_ip() {
 }
 sync_honk_listen_ip
 
-# 注册每 5 分钟核心守护进程 OOM(-900) 与高优先级(nice -5) 续保，防止重启 Honk/Dnsmasq 后丢失保护
+# 注册独立脚本 /usr/bin/honk-oom-guard 与每 5 分钟续保，防止重启 Honk/Dnsmasq 后丢失 OOM(-900) 保护
+cat << 'HONK_GUARD_EOF' > /usr/bin/honk-oom-guard
+#!/bin/sh
+for p in honk-core smartdns dnsmasq uhttpd; do
+	for pid in $(pidof "$p" 2>/dev/null); do
+		[ -w "/proc/$pid/oom_score_adj" ] && echo -900 >"/proc/$pid/oom_score_adj" 2>/dev/null || true
+		renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true
+	done
+done
+HONK_GUARD_EOF
+chmod +x /usr/bin/honk-oom-guard
 mkdir -p /etc/crontabs
 touch /etc/crontabs/root
-if ! grep -q "honk-oom-guard" /etc/crontabs/root 2>/dev/null; then
-	echo "*/5 * * * * for p in honk-core smartdns dnsmasq uhttpd; do for pid in \$(pidof \$p 2>/dev/null); do echo -900 >/proc/\$pid/oom_score_adj 2>/dev/null; renice -5 \$pid >/dev/null 2>&1 || renice -n -5 -p \$pid >/dev/null 2>&1; done; done # honk-oom-guard" >> /etc/crontabs/root
-fi
+sed -i '/honk-oom-guard/d' /etc/crontabs/root 2>/dev/null || true
+echo "*/5 * * * * /usr/bin/honk-oom-guard # honk-oom-guard" >> /etc/crontabs/root
 /etc/init.d/cron enable >/dev/null 2>&1 || true
 /etc/init.d/cron restart >/dev/null 2>&1 || true
+/usr/bin/honk-oom-guard >/dev/null 2>&1 || true
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/99z-honk-dns-link
