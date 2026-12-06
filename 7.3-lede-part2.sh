@@ -11,6 +11,11 @@ echo "=== [LEDE 7.3 Part 2] 应用基础系统配置 (遵循 LEDE 官方 CONFIG_
 # 1. 不强行篡改 target/linux/x86/Makefile 的 KERNEL_PATCHVER，保持 LEDE 原生 KERNEL_PATCHVER:=6.18 与 KERNEL_TESTING_PATCHVER:=7.3，
 #    由 .config 中的 CONFIG_TESTING_KERNEL=y 按 LEDE 官方规范自动启用 Linux 7.3 测试内核。
 
+# 1.1 修复 LEDE 上游 netdevices.mk 在 Linux 7.3 下遗漏 kmod-phy-realtek 对 kmod-phy-package (phy_package.ko) 的依赖
+if [ -f package/kernel/linux/modules/netdevices.mk ]; then
+    sed -i 's/DEPENDS:=+kmod-libphy +kmod-hwmon-core$/DEPENDS:=+kmod-libphy +kmod-hwmon-core +(LINUX_6_18||LINUX_7_3):kmod-phy-package/' package/kernel/linux/modules/netdevices.mk
+fi
+
 # 2. 修改默认后台 IP、主机名、时区与中国 NTP 授时
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='${target_hostname}'/g" package/base-files/files/bin/config_generate
