@@ -3,6 +3,16 @@ name: Build 7.3 LEDE (Experimental)
 on:
   workflow_dispatch:
     inputs:
+      build_times:
+        description: "选择编译次数 (1 / 2 / 3 / 5 次)"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "5"
+        default: "1"
       custom_name:
         description: "自定义固件名称/备注 (可选，例如: test、v1，留空则自动按日期时间命名)"
         required: false
@@ -42,7 +52,24 @@ env:
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
 
 jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Generate build matrix iterations
+        id: gen
+        run: |
+          count="${{ github.event.inputs.build_times || '1' }}"
+          list=$(seq 1 "$count" | jq -s -c .)
+          echo "matrix=$list" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        iteration: ${{ fromJson(needs.setup.outputs.matrix) }}
     runs-on: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 180
     permissions:
@@ -384,7 +411,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           name: "🧪 LEDE Linux ${{ env.KERNEL_VERSION }} [HomeProxy · 实验版] ${{ env.BUILD_TIME_DISPLAY }}"
-          tag_name: "${{ env.RELEASE_TAG_PREFIX }}v${{ env.KERNEL_VERSION }}-${{ github.run_number }}"
+          tag_name: "${{ env.RELEASE_TAG_PREFIX }}v${{ env.KERNEL_VERSION }}-${{ github.run_number }}-r${{ matrix.iteration }}"
           body: |
             ## 🧪 LEDE + Linux ${{ env.KERNEL_VERSION }} (OPKG 原生版)
             - **源码仓库**: https://github.com/coolsnowwolf/lede (`master`)

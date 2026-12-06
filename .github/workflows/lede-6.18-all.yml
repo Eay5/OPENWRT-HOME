@@ -3,22 +3,70 @@ name: Build ALL 6.18 LEDE Firmwares
 on:
   workflow_dispatch:
     inputs:
+      build_times:
+        description: "选择编译次数 (1 / 2 / 3 / 5 次)"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "5"
+        default: "1"
       custom_name:
         description: "统一自定义固件名称/备注 (可选)"
         required: false
         type: string
         default: ""
+      build_homeproxy:
+        description: "编译 LEDE HomeProxy 常规版"
+        required: true
+        type: boolean
+        default: true
+      build_honk:
+        description: "编译 LEDE HONK (eBPF) 版"
+        required: true
+        type: boolean
+        default: true
+      build_lucky:
+        description: "编译 LEDE LUCKY 版"
+        required: true
+        type: boolean
+        default: true
+      build_physical:
+        description: "编译 LEDE 物理机 (Intel/RTL 2.5G) 版"
+        required: true
+        type: boolean
+        default: true
       runner:
         description: Runner label
         required: false
         default: "ubuntu-24.04"
 
 jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Generate build matrix iterations
+        id: gen
+        run: |
+          count="${{ inputs.build_times || '1' }}"
+          list=$(seq 1 "$count" | jq -s -c .)
+          echo "matrix=$list" >> "$GITHUB_OUTPUT"
+
   homeproxy:
+    needs: setup
+    if: ${{ inputs.build_homeproxy == true || inputs.build_homeproxy == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        iteration: ${{ fromJson(needs.setup.outputs.matrix) }}
     uses: ./.github/workflows/reusable-lede-build.yml
     secrets: inherit
     with:
-      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      runner: ${{ inputs.runner || 'ubuntu-24.04' }}
       config_file: lede-6.18.config
       diy_p1_sh: lede-6.18-part1.sh
       diy_p2_sh: lede-6.18-part2.sh
@@ -26,13 +74,19 @@ jobs:
       firmware_artifact_prefix: LEDE-6.18-HomeProxy
       release_tag_prefix: "LEDE-HomeProxy-"
       release_title_template: "🛡️ LEDE {{kernel}} [HomeProxy · 科学代理版]{{custom_tag}} {{build_time}}"
-      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+      custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   honk:
+    needs: setup
+    if: ${{ inputs.build_honk == true || inputs.build_honk == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        iteration: ${{ fromJson(needs.setup.outputs.matrix) }}
     uses: ./.github/workflows/reusable-lede-build.yml
     secrets: inherit
     with:
-      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      runner: ${{ inputs.runner || 'ubuntu-24.04' }}
       config_file: lede-6.18-honk.config
       diy_p1_sh: lede-6.18-honk-part1.sh
       diy_p2_sh: lede-6.18-honk-part2.sh
@@ -40,13 +94,19 @@ jobs:
       firmware_artifact_prefix: LEDE-6.18-HONK
       release_tag_prefix: "LEDE-HONK-"
       release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
-      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+      custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   lucky:
+    needs: setup
+    if: ${{ inputs.build_lucky == true || inputs.build_lucky == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        iteration: ${{ fromJson(needs.setup.outputs.matrix) }}
     uses: ./.github/workflows/reusable-lede-build.yml
     secrets: inherit
     with:
-      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      runner: ${{ inputs.runner || 'ubuntu-24.04' }}
       config_file: lede-6.18-lucky.config
       diy_p1_sh: lede-6.18-lucky-part1.sh
       diy_p2_sh: lede-6.18-lucky-part2.sh
@@ -54,13 +114,19 @@ jobs:
       firmware_artifact_prefix: LEDE-6.18-LUCKY
       release_tag_prefix: "LEDE-LUCKY-"
       release_title_template: "🌐 LEDE {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
-      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+      custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   physical:
+    needs: setup
+    if: ${{ inputs.build_physical == true || inputs.build_physical == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        iteration: ${{ fromJson(needs.setup.outputs.matrix) }}
     uses: ./.github/workflows/reusable-lede-build.yml
     secrets: inherit
     with:
-      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      runner: ${{ inputs.runner || 'ubuntu-24.04' }}
       config_file: lede-6.18-physical.config
       diy_p1_sh: lede-6.18-part1.sh
       diy_p2_sh: lede-6.18-physical-part2.sh
@@ -68,4 +134,4 @@ jobs:
       firmware_artifact_prefix: LEDE-6.18-Physical-2.5G
       release_tag_prefix: "LEDE-Physical-"
       release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
-      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+      custom_firmware_tag: ${{ inputs.custom_name || '' }}
