@@ -1,0 +1,71 @@
+name: Build ALL 6.18 LEDE Firmwares
+
+on:
+  workflow_dispatch:
+    inputs:
+      custom_name:
+        description: "统一自定义固件名称/备注 (可选)"
+        required: false
+        type: string
+        default: ""
+      runner:
+        description: Runner label
+        required: false
+        default: "ubuntu-24.04"
+
+jobs:
+  homeproxy:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: lede-6.18.config
+      diy_p1_sh: lede-6.18-part1.sh
+      diy_p2_sh: lede-6.18-part2.sh
+      config_sync_mode: homeproxy
+      firmware_artifact_prefix: LEDE-6.18-HomeProxy
+      release_tag_prefix: "LEDE-HomeProxy-"
+      release_title_template: "🛡️ LEDE {{kernel}} [HomeProxy · 科学代理版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+
+  honk:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: lede-6.18-honk.config
+      diy_p1_sh: lede-6.18-honk-part1.sh
+      diy_p2_sh: lede-6.18-honk-part2.sh
+      config_sync_mode: honk
+      firmware_artifact_prefix: LEDE-6.18-HONK
+      release_tag_prefix: "LEDE-HONK-"
+      release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+
+  lucky:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: lede-6.18-lucky.config
+      diy_p1_sh: lede-6.18-lucky-part1.sh
+      diy_p2_sh: lede-6.18-lucky-part2.sh
+      config_sync_mode: lucky
+      firmware_artifact_prefix: LEDE-6.18-LUCKY
+      release_tag_prefix: "LEDE-LUCKY-"
+      release_title_template: "🌐 LEDE {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
+
+  physical:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: lede-6.18-physical.config
+      diy_p1_sh: lede-6.18-part1.sh
+      diy_p2_sh: lede-6.18-physical-part2.sh
+      config_sync_mode: physical
+      firmware_artifact_prefix: LEDE-6.18-Physical-2.5G
+      release_tag_prefix: "LEDE-Physical-"
+      release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}

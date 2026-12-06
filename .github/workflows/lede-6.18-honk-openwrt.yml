@@ -1,0 +1,44 @@
+name: Build 6.18 LEDE (HONK eBPF)
+
+on:
+  workflow_dispatch:
+    inputs:
+      custom_name:
+        description: "自定义固件名称/备注 (可选)"
+        required: false
+        type: string
+        default: ""
+      ssh:
+        description: SSH connection to Actions
+        required: false
+        default: "false"
+      runner:
+        description: Runner label
+        required: false
+        default: "ubuntu-24.04"
+  schedule:
+    - cron: "50 19 * * *" # 北京时间 03:50 (与 ImmortalWrt 02:50 错峰)
+    - cron: "50 1 * * *"  # 北京时间 09:50
+    - cron: "50 5 * * *"  # 北京时间 13:50
+    - cron: "50 7 * * *"  # 北京时间 15:50
+    - cron: "50 10 * * *" # 北京时间 18:50
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      enable_ssh: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true' }}
+      config_file: lede-6.18-honk.config
+      diy_p1_sh: lede-6.18-honk-part1.sh
+      diy_p2_sh: lede-6.18-honk-part2.sh
+      config_sync_mode: honk
+      firmware_artifact_prefix: LEDE-6.18-HONK
+      release_tag_prefix: "LEDE-HONK-"
+      release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}

@@ -1,0 +1,514 @@
+name: Reusable LEDE 6.18 Build
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: GitHub-hosted runner label.
+        required: false
+        type: string
+        default: ubuntu-24.04
+      config_file:
+        description: LEDE .config file in repository root.
+        required: true
+        type: string
+      diy_p1_sh:
+        description: Pre-feed customization script.
+        required: true
+        type: string
+      diy_p2_sh:
+        description: Post-config customization script.
+        required: true
+        type: string
+      config_sync_mode:
+        description: Variant mode (homeproxy, honk, lucky, physical).
+        required: true
+        type: string
+      firmware_artifact_prefix:
+        description: Artifact name prefix for firmware upload.
+        required: true
+        type: string
+      release_tag_prefix:
+        description: Tag prefix for GitHub Release.
+        required: true
+        type: string
+      release_title_template:
+        description: Release title template supporting {{kernel}}, {{custom_tag}}, {{build_time}}.
+        required: true
+        type: string
+      custom_firmware_tag:
+        description: Optional custom firmware tag.
+        required: false
+        type: string
+        default: ""
+      enable_ssh:
+        description: Enable interactive SSH debugging.
+        required: false
+        type: boolean
+        default: false
+
+env:
+  REPO_URL: https://github.com/coolsnowwolf/lede
+  REPO_BRANCH: master
+  CONFIG_FILE: ${{ inputs.config_file }}
+  DIY_P1_SH: ${{ inputs.diy_p1_sh }}
+  DIY_P2_SH: ${{ inputs.diy_p2_sh }}
+  CONFIG_SYNC_MODE: ${{ inputs.config_sync_mode }}
+  KERNEL_SERIES: "6.18"
+  FIRMWARE_PREFIX: ${{ inputs.firmware_artifact_prefix }}
+  RELEASE_TAG_PREFIX: ${{ inputs.release_tag_prefix }}
+  RELEASE_TITLE_TEMPLATE: ${{ inputs.release_title_template }}
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+  CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
+  CCACHE_MAXSIZE: 1.5G
+  CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
+  CCACHE_NOHASHDIR: "true"
+  CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 180
+    permissions:
+      actions: write
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space & setup official LEDE dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          echo "=== 1. Parallelizing disk cleanup, 6G Swap, and apt update ==="
+          (
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache \
+              /usr/local/share/powershell /usr/share/swift /opt/microsoft /usr/lib/jvm
+            sudo systemctl stop docker 2>/dev/null || true
+            sudo rm -rf /var/lib/docker 2>/dev/null || true
+            sudo apt-get clean 2>/dev/null || true
+          ) &
+          pid_clean=$!
+
+          (
+            sudo swapoff -a 2>/dev/null || true
+            sudo rm -f /swapfile 2>/dev/null || true
+            sudo fallocate -l 6G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=6144
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          ) &
+          pid_swap=$!
+
+          sudo -E apt update
+          wait "$pid_clean" "$pid_swap"
+          df -hT
+          free -h
+
+          echo "=== 2. Installing official coolsnowwolf/lede README dependencies ==="
+          EXTRA_BPF_PKGS=""
+          if [ "${CONFIG_SYNC_MODE}" = "honk" ]; then
+            EXTRA_BPF_PKGS="dwarves libbpf-dev"
+          fi
+          sudo -E apt -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
+            genisoimage git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
+            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool llvm lrzsz libnsl-dev ninja-build p7zip p7zip-full patch pkgconf \
+            python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion \
+            swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev jq pigz zstd ${EXTRA_BPF_PKGS}
+          sudo ln -sf "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}" /etc/localtime
+          echo "${TZ:-Asia/Shanghai}" | sudo tee /etc/timezone >/dev/null
+          echo "BUILD_ID=$(date +%Y%m%d%H%M%S)-$RANDOM" >> "$GITHUB_ENV"
+
+      - name: Clone LEDE source
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf openwrt 2>/dev/null || true
+            if git clone --depth 1 --single-branch "$REPO_URL" -b "$REPO_BRANCH" openwrt; then
+              break
+            fi
+            echo "克隆 LEDE 源码失败 (第 ${attempt}/3 次)，5 秒后重试..."
+            sleep 5
+          done
+          [ -d "openwrt/.git" ] || { echo "ERROR: 无法克隆 LEDE 源码"; exit 1; }
+
+      - name: Prepare build directories
+        run: |
+          cd openwrt
+          rm -rf staging_dir build_dir bin tmp
+          mkdir -p dl bin staging_dir build_dir .ccache
+
+      - name: Set cache scopes
+        id: cache_scope
+        run: |
+          echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "ccache_scope=$(date +%G%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore download cache
+        id: restore_dl_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/dl
+          key: ${{ runner.os }}-lede-dl-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.dl_scope }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-lede-dl-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.dl_scope }}-
+            ${{ runner.os }}-lede-dl-${{ env.KERNEL_SERIES }}-
+            ${{ runner.os }}-lede-dl-
+
+      - name: Record download cache baseline
+        run: |
+          dl_before="$(find openwrt/dl -type f 2>/dev/null | wc -l)"
+          echo "DL_COUNT_BEFORE=${dl_before}" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        id: restore_ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          restore-keys: |
+            ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-
+            ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-
+            ${{ runner.os }}-lede-ccache-
+
+      - name: Configure ccache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          ccache --set-config=max_size="${CCACHE_MAXSIZE}" || true
+          ccache --set-config=compiler_check="%compiler% -dumpmachine; %compiler% -dumpversion" || true
+          ccache --set-config=hash_dir=false || true
+          ccache --set-config=compression=true || true
+          ccache --set-config=compression_level=1 || true
+          ccache --set-config=sloppiness=file_macro,time_macros,include_file_mtime,include_file_ctime || true
+          ccache -s || true
+
+      - name: Load custom feeds (Part 1)
+        run: |
+          chmod +x "$DIY_P1_SH"
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P1_SH"
+
+      - name: Install feed packages (LEDE official flow)
+        run: |
+          cd openwrt
+          ./scripts/feeds install -a
+
+          # 清理与本地 package/ 覆盖包同名的 feed 软链接，确保 100% 编译 Part 1 拉取的最新版本
+          rm -rf package/feeds/luci/luci-theme-argon package/feeds/luci/luci-app-argon-config 2>/dev/null || true
+          [ -d "package/homeproxy" ] && rm -rf package/feeds/luci/luci-app-homeproxy package/feeds/*/luci-app-homeproxy 2>/dev/null || true
+          [ -d "package/smartdns" ] && rm -rf package/feeds/packages/smartdns package/feeds/luci/luci-app-smartdns package/feeds/*/smartdns package/feeds/*/luci-app-smartdns 2>/dev/null || true
+          [ -d "package/lucky" ] && rm -rf package/feeds/packages/lucky package/feeds/luci/luci-app-lucky package/feeds/*/lucky package/feeds/*/luci-app-lucky 2>/dev/null || true
+          [ -d "package/openwrt-honk" ] && rm -rf package/feeds/*/honk package/feeds/*/luci-app-honk 2>/dev/null || true
+
+      - name: Load custom config & files (Part 2)
+        run: |
+          if [ "${CONFIG_SYNC_MODE}" = "lucky" ]; then
+            [ -e lucky-files ] && cp -rf lucky-files openwrt/files
+          else
+            [ -e files ] && cp -rf files openwrt/files
+          fi
+          cp -f "$CONFIG_FILE" openwrt/.config
+          chmod +x "$DIY_P2_SH"
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P2_SH"
+          chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
+
+      - name: Sync config
+        run: |
+          cd openwrt
+          ensure_config() {
+            local key="$1"
+            local value="$2"
+            sed -i "/^${key}=.*/d" .config
+            sed -i "/^# ${key} is not set$/d" .config
+            echo "${key}=${value}" >> .config
+          }
+
+          make defconfig
+
+          # 通用 LEDE 6.18 底座开关
+          ensure_config CONFIG_DEVEL y
+          ensure_config CONFIG_CCACHE y
+          ensure_config CONFIG_TARGET_OPTIONS y
+          ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
+          ensure_config CONFIG_TESTING_KERNEL n
+          ensure_config CONFIG_USE_APK n
+          ensure_config CONFIG_PACKAGE_opkg y
+          ensure_config CONFIG_LUCI_LANG_zh_Hans y
+          ensure_config CONFIG_LUCI_LANG_zh_CN y
+          ensure_config CONFIG_PACKAGE_luci-i18n-base-zh-cn y
+          ensure_config CONFIG_PACKAGE_luci-i18n-firewall-zh-cn y
+          ensure_config CONFIG_PACKAGE_luci-i18n-opkg-zh-cn y
+          ensure_config CONFIG_PACKAGE_luci-compat y
+          ensure_config CONFIG_PACKAGE_luci-theme-argon y
+          ensure_config CONFIG_PACKAGE_luci-app-turboacc n
+          ensure_config CONFIG_PACKAGE_luci-app-wol n
+          ensure_config CONFIG_PACKAGE_etherwake n
+          ensure_config CONFIG_PACKAGE_luci-app-ssr-plus n
+          ensure_config CONFIG_PACKAGE_luci-app-nlbwmon n
+          ensure_config CONFIG_PACKAGE_autosamba n
+          ensure_config CONFIG_PACKAGE_ksmbd-server n
+          ensure_config CONFIG_PACKAGE_luci-app-ksmbd n
+
+          case "${CONFIG_SYNC_MODE}" in
+            homeproxy|physical)
+              ensure_config CONFIG_PACKAGE_luci-app-homeproxy y
+              ensure_config CONFIG_PACKAGE_luci-i18n-homeproxy-zh-cn y
+              ensure_config CONFIG_PACKAGE_sing-box y
+              ensure_config CONFIG_PACKAGE_smartdns y
+              ensure_config CONFIG_PACKAGE_smartdns-ui n
+              ensure_config CONFIG_PACKAGE_luci-app-smartdns y
+              ensure_config CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn y
+              ensure_config CONFIG_PACKAGE_luci-app-upnp y
+              ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn y
+              ensure_config CONFIG_PACKAGE_kmod-tun y
+              ensure_config CONFIG_PACKAGE_kmod-tcp-bbr y
+              ensure_config CONFIG_PACKAGE_kmod-tcp-hybla y
+              ensure_config CONFIG_PACKAGE_kmod-tcp-scalable y
+              make defconfig
+              grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'luci-app-homeproxy was dropped'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_sing-box=y' .config || { echo 'sing-box was dropped'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_luci-app-smartdns=y' .config || { echo 'luci-app-smartdns was dropped'; exit 1; }
+              ;;
+            honk)
+              ensure_config CONFIG_KERNEL_DEBUG_INFO y
+              ensure_config CONFIG_KERNEL_DEBUG_INFO_REDUCED n
+              ensure_config CONFIG_KERNEL_DEBUG_INFO_BTF y
+              ensure_config CONFIG_KERNEL_MODULE_ALLOW_BTF_MISMATCH y
+              ensure_config CONFIG_PACKAGE_vmlinux-btf y
+              ensure_config CONFIG_PACKAGE_honk y
+              ensure_config CONFIG_PACKAGE_luci-app-honk y
+              ensure_config CONFIG_PACKAGE_v2ray-geoip y
+              ensure_config CONFIG_PACKAGE_v2ray-geosite y
+              ensure_config CONFIG_PACKAGE_smartdns y
+              ensure_config CONFIG_PACKAGE_smartdns-ui n
+              ensure_config CONFIG_PACKAGE_luci-app-smartdns y
+              ensure_config CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn y
+              ensure_config CONFIG_PACKAGE_luci-app-homeproxy n
+              ensure_config CONFIG_PACKAGE_sing-box n
+              make defconfig
+              grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo 'KERNEL_DEBUG_INFO_BTF was dropped'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_honk=y' .config || { echo 'honk was dropped'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config || { echo 'luci-app-honk was dropped'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'homeproxy unexpectedly enabled'; exit 1; }
+              ;;
+            lucky)
+              ensure_config CONFIG_PACKAGE_lucky y
+              ensure_config CONFIG_PACKAGE_luci-app-lucky y
+              ensure_config CONFIG_PACKAGE_luci-i18n-lucky-zh-cn y
+              ensure_config CONFIG_PACKAGE_iptables-nft y
+              ensure_config CONFIG_PACKAGE_ip6tables-nft y
+              ensure_config CONFIG_PACKAGE_luci-app-homeproxy n
+              ensure_config CONFIG_PACKAGE_sing-box n
+              ensure_config CONFIG_PACKAGE_smartdns n
+              ensure_config CONFIG_PACKAGE_luci-app-smartdns n
+              ensure_config CONFIG_PACKAGE_luci-app-upnp n
+              make defconfig
+              grep -q '^CONFIG_PACKAGE_lucky=y' .config || { echo 'lucky was dropped'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_luci-app-lucky=y' .config || { echo 'luci-app-lucky was dropped'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_smartdns=y' .config || { echo 'smartdns unexpectedly enabled'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'homeproxy unexpectedly enabled'; exit 1; }
+              ;;
+            *)
+              echo "Unknown CONFIG_SYNC_MODE: ${CONFIG_SYNC_MODE}" >&2
+              exit 1
+              ;;
+          esac
+
+          grep -q '^CONFIG_CCACHE=y' .config || { echo 'CONFIG_CCACHE was dropped'; exit 1; }
+          ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol unexpectedly enabled'; exit 1; }
+
+      - name: SSH connection to Actions
+        if: inputs.enable_ssh
+        uses: P3TERX/ssh2actions@v1.0.0
+        env:
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+
+      - name: Download packages (LEDE official flow)
+        run: |
+          cd openwrt
+          for i in 1 2 3 4 5; do
+            echo "=== Download attempt $i/5 ==="
+            make download -j8 2>&1 | tee -a download.log && break
+            find dl -path 'dl/go-mod-cache' -prune -o -type f -size -1024c -exec rm -f {} \;
+            sleep 10
+          done
+          find dl -path 'dl/go-mod-cache' -prune -o -type f -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware (LEDE official flow)
+        run: |
+          set -o pipefail
+          cd openwrt
+          JOBS="$(nproc)"
+          echo "Starting LEDE 6.18 (${CONFIG_SYNC_MODE}) build with -j${JOBS} (fallback: make V=s -j1)..."
+          if make -j"${JOBS}" 2>&1 | tee build.log; then
+            echo "Build succeeded"
+          elif make V=s -j1 2>&1 | tee -a build.log; then
+            echo "Single-thread retry succeeded"
+          else
+            tail -n 80 build.log 2>/dev/null || true
+            exit 1
+          fi
+
+          ccache -s || true
+          ls -la bin/targets/*/* || true
+          echo "status=success" >> "$GITHUB_ENV"
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M%S")" >> "$GITHUB_ENV"
+          echo "BUILD_TIME_DISPLAY=$(date +"%Y-%m-%d %H:%M:%S %Z")" >> "$GITHUB_ENV"
+          echo "BUILD_TIME_ISO=$(date -Iseconds)" >> "$GITHUB_ENV"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ env.FIRMWARE_PREFIX }}-${{ env.BUILD_ID }}
+          retention-days: 3
+          path: openwrt/build.log
+
+      - name: Check if download cache changed
+        if: always() && !cancelled()
+        id: dl_cache_check
+        run: |
+          dl_after="$(find openwrt/dl -type f 2>/dev/null | wc -l)"
+          if [ "${dl_after}" -gt "${DL_COUNT_BEFORE:-0}" ] || [ "${DL_COUNT_BEFORE:-0}" -eq 0 ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_save=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save download cache
+        if: always() && !cancelled() && steps.dl_cache_check.outputs.should_save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/dl
+          key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
+
+      - name: Save ccache
+        if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.restore_ccache.outputs.cache-primary-key }}
+
+      - name: Get exact kernel version
+        if: env.status == 'success'
+        run: |
+          kernel_version=""
+          rel_file="$(find openwrt/build_dir/target-* -maxdepth 4 -path '*/linux-*/include/config/kernel.release' -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "${rel_file}" ] && [ -s "${rel_file}" ]; then
+            kernel_version="$(tr -d '\r\n ' < "${rel_file}" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          fi
+          if [ -z "${kernel_version}" ]; then
+            kf="openwrt/include/kernel-${KERNEL_SERIES}"
+            [ -f "$kf" ] && kernel_version="$(sed -nE "s/^LINUX_VERSION-${KERNEL_SERIES//./\\.}[[:space:]]*[:?]?=[[:space:]]*//p" "$kf" | head -n 1 | tr -d '\r ')"
+            [[ "${kernel_version}" =~ ^\.[0-9]+$ ]] && kernel_version="${KERNEL_SERIES}${kernel_version}"
+          fi
+          kernel_version="${kernel_version:-${KERNEL_SERIES}}"
+          echo "KERNEL_VERSION=${kernel_version}" >> "$GITHUB_ENV"
+          echo "Detected KERNEL_VERSION: ${kernel_version}"
+
+      - name: Organize firmware files
+        if: env.status == 'success' && !cancelled()
+        run: |
+          cd openwrt/bin/targets/*/*
+          rm -rf packages
+          for f in *.img; do
+            [ -f "$f" ] || continue
+            [ -f "${f}.gz" ] && rm -f "$f"
+          done
+
+          custom_tag="${{ inputs.custom_firmware_tag }}"
+          build_stamp="$(date +"%Y%m%d-%H%M")"
+          if [ -n "$custom_tag" ]; then
+            clean_tag="$(echo "$custom_tag" | tr -cd 'a-zA-Z0-9_-')"
+            name_tag="${clean_tag}-${build_stamp}"
+          else
+            name_tag="${build_stamp}"
+          fi
+
+          for file in *.img.gz; do
+            [ -f "$file" ] || continue
+            case "$file" in
+              *ext4-combined-efi.img.gz)     new_name="${FIRMWARE_PREFIX}-${name_tag}-x86-64-ext4-combined-efi.img.gz" ;;
+              *ext4-combined.img.gz)         new_name="${FIRMWARE_PREFIX}-${name_tag}-x86-64-ext4-combined.img.gz" ;;
+              *squashfs-combined-efi.img.gz) new_name="${FIRMWARE_PREFIX}-${name_tag}-x86-64-squashfs-combined-efi.img.gz" ;;
+              *squashfs-combined.img.gz)     new_name="${FIRMWARE_PREFIX}-${name_tag}-x86-64-squashfs-combined.img.gz" ;;
+              *)                             new_name="${FIRMWARE_PREFIX}-${name_tag}-${file}" ;;
+            esac
+            [ "$file" != "$new_name" ] && mv -f "$file" "$new_name"
+          done
+          sha256sum *.img.gz > sha256sums 2>/dev/null || true
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+
+      - name: Upload firmware artifact
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FIRMWARE_PREFIX }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
+          retention-days: 5
+          compression-level: 0
+
+      - name: Create release metadata & publish GitHub Release
+        if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
+        run: |
+          custom_tag="${{ inputs.custom_firmware_tag }}"
+          tag_display=""
+          [ -n "$custom_tag" ] && tag_display=" [${custom_tag}]"
+          title="${RELEASE_TITLE_TEMPLATE}"
+          title="${title//\{\{kernel\}\}/${KERNEL_VERSION}}"
+          title="${title//\{\{custom_tag\}\}/${tag_display}}"
+          title="${title//\{\{build_time\}\}/${BUILD_TIME_DISPLAY}}"
+          tag="${RELEASE_TAG_PREFIX}v${KERNEL_VERSION}-$(date +"%Y.%m.%d-%H%M%S")"
+          echo "RELEASE_TITLE=${title}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
+
+          {
+            echo "## 📦 LEDE Linux ${KERNEL_VERSION} (${CONFIG_SYNC_MODE} · OPKG 原生版)"
+            echo "- **源码仓库**: https://github.com/coolsnowwolf/lede (\`${REPO_BRANCH}\`)"
+            echo "- **内核版本**: Linux \`${KERNEL_VERSION}\`"
+            echo "- **包管理器**: LEDE 原生 \`opkg\`"
+            echo "- **内置工具**: 系统 -> 运行诊断与日志导出 (\`openwrt-diag\`)"
+            echo "- **配置文件**: \`${CONFIG_FILE}\`"
+            echo "- **构建时间**: ${BUILD_TIME_DISPLAY}"
+            echo ""
+            echo "| 固件文件名称 | GitHub 原链 | 🚀 国内加速镜像 |"
+            echo "| :--- | :--- | :--- |"
+            cd "${FIRMWARE}"
+            for img in *.img.gz; do
+              [ -f "$img" ] || continue
+              url="https://github.com/${{ github.repository }}/releases/download/${tag}/${img}"
+              echo "| \`${img}\` | [下载](${url}) | [高速镜像](https://ghfast.top/${url}) |"
+            done
+          } > "$GITHUB_WORKSPACE/release.txt"
+
+      - name: Publish GitHub Release
+        if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          name: ${{ env.RELEASE_TITLE }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          body_path: ${{ github.workspace }}/release.txt
+          files: |
+            ${{ env.FIRMWARE }}/*
+
+      - name: Delete old releases
+        if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+        uses: dev-drprasad/delete-older-releases@v0.3.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          keep_latest: 20
+          delete_tag_pattern: "^${{ env.RELEASE_TAG_PREFIX }}"
+          delete_tags: true

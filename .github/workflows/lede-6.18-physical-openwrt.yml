@@ -1,0 +1,44 @@
+name: Build 6.18 LEDE (x86 Physical 2.5G)
+
+on:
+  workflow_dispatch:
+    inputs:
+      custom_name:
+        description: "自定义固件名称/备注 (可选)"
+        required: false
+        type: string
+        default: ""
+      ssh:
+        description: SSH connection to Actions
+        required: false
+        default: "false"
+      runner:
+        description: Runner label
+        required: false
+        default: "ubuntu-24.04"
+  schedule:
+    - cron: "40 19 * * *" # 北京时间 03:40 (与 ImmortalWrt 02:45 错峰)
+    - cron: "40 1 * * *"  # 北京时间 09:40
+    - cron: "40 5 * * *"  # 北京时间 13:40
+    - cron: "40 7 * * *"  # 北京时间 15:40
+    - cron: "40 10 * * *" # 北京时间 18:40
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      enable_ssh: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true' }}
+      config_file: lede-6.18-physical.config
+      diy_p1_sh: lede-6.18-part1.sh
+      diy_p2_sh: lede-6.18-physical-part2.sh
+      config_sync_mode: physical
+      firmware_artifact_prefix: LEDE-6.18-Physical-2.5G
+      release_tag_prefix: "LEDE-Physical-"
+      release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
