@@ -118,13 +118,58 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
     uci -q set dhcp.@dnsmasq[0].cachesize='10000'
     uci -q set dhcp.@dnsmasq[0].dnsforwardmax='1024'
     uci -q set dhcp.@dnsmasq[0].min_cache_ttl='60'
+    uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
     uci -q commit dhcp
 fi
 if uci -q get firewall.@zone[0] >/dev/null 2>&1; then
     uci -q set firewall.@zone[0].input='ACCEPT'
     uci -q set firewall.@zone[0].output='ACCEPT'
     uci -q set firewall.@zone[0].forward='ACCEPT'
-    uci -q commit firewall
+fi
+# DMZ/公网安全加固：仅允许局域网私网访问本机 SSH(22) 与 LuCI(80)，静默丢弃公网 IPv4/IPv6 扫描与暴力破解
+uci -q set firewall.allow_lan_mgmt='rule'
+uci -q set firewall.allow_lan_mgmt.name='Allow-LAN-SSH-LuCI'
+uci -q set firewall.allow_lan_mgmt.src='lan'
+uci -q del firewall.allow_lan_mgmt.src_ip 2>/dev/null || true
+uci -q add_list firewall.allow_lan_mgmt.src_ip='192.168.0.0/16'
+uci -q add_list firewall.allow_lan_mgmt.src_ip='10.0.0.0/8'
+uci -q add_list firewall.allow_lan_mgmt.src_ip='172.16.0.0/12'
+uci -q set firewall.allow_lan_mgmt.dest_port='22 80'
+uci -q set firewall.allow_lan_mgmt.proto='tcp'
+uci -q set firewall.allow_lan_mgmt.family='ipv4'
+uci -q set firewall.allow_lan_mgmt.target='ACCEPT'
+
+uci -q set firewall.block_wan_mgmt='rule'
+uci -q set firewall.block_wan_mgmt.name='Block-WAN-SSH-LuCI'
+uci -q set firewall.block_wan_mgmt.src='lan'
+uci -q set firewall.block_wan_mgmt.dest_port='22 80'
+uci -q set firewall.block_wan_mgmt.proto='tcp'
+uci -q set firewall.block_wan_mgmt.family='ipv4'
+uci -q set firewall.block_wan_mgmt.target='DROP'
+
+uci -q set firewall.allow_lan6_mgmt='rule'
+uci -q set firewall.allow_lan6_mgmt.name='Allow-LAN6-SSH-LuCI'
+uci -q set firewall.allow_lan6_mgmt.src='lan'
+uci -q del firewall.allow_lan6_mgmt.src_ip 2>/dev/null || true
+uci -q add_list firewall.allow_lan6_mgmt.src_ip='fe80::/10'
+uci -q add_list firewall.allow_lan6_mgmt.src_ip='fc00::/7'
+uci -q set firewall.allow_lan6_mgmt.dest_port='22 80'
+uci -q set firewall.allow_lan6_mgmt.proto='tcp'
+uci -q set firewall.allow_lan6_mgmt.family='ipv6'
+uci -q set firewall.allow_lan6_mgmt.target='ACCEPT'
+
+uci -q set firewall.block_wan6_mgmt='rule'
+uci -q set firewall.block_wan6_mgmt.name='Block-WAN6-SSH-LuCI'
+uci -q set firewall.block_wan6_mgmt.src='lan'
+uci -q set firewall.block_wan6_mgmt.dest_port='22 80'
+uci -q set firewall.block_wan6_mgmt.proto='tcp'
+uci -q set firewall.block_wan6_mgmt.family='ipv6'
+uci -q set firewall.block_wan6_mgmt.target='DROP'
+uci -q commit firewall
+
+if uci -q get dropbear.@dropbear[0] >/dev/null 2>&1; then
+    uci -q set dropbear.@dropbear[0].GatewayPorts='off'
+    uci -q commit dropbear
 fi
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
     uci -q set firewall.@defaults[0].flow_offloading='1'
