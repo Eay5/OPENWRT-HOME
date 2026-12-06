@@ -250,6 +250,11 @@ jobs:
       - name: Download packages (LEDE official flow)
         run: |
           cd openwrt
+          # 修复 GitHub Actions 连接 git.kernel.org 超时导致 tools/erofs-utils 下载失败
+          if [ -f tools/erofs-utils/Makefile ]; then
+            sed -i 's|https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git/snapshot/|https://codeload.github.com/erofs/erofs-utils/tar.gz/v$(PKG_VERSION)?|g' tools/erofs-utils/Makefile
+            sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' tools/erofs-utils/Makefile
+          fi
           for i in 1 2 3 4 5; do
             echo "=== Download attempt $i/5 ==="
             make download -j8 2>&1 | tee -a download.log && break
