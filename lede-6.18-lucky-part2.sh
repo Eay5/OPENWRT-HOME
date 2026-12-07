@@ -193,7 +193,13 @@ echo "CST-8" > /etc/TZ 2>/dev/null || true
 if uci -q get uhttpd.main >/dev/null 2>&1; then
     uci -q set uhttpd.main.max_requests='32'
     uci -q set uhttpd.main.max_connections='200'
+    uci -q set uhttpd.main.redirect_https='0'
+    uci -q set uhttpd.main.rfc1918_filter='0'
     uci -q commit uhttpd
+fi
+if uci -q get luci.sauth >/dev/null 2>&1; then
+    uci -q set luci.sauth.sessiontime='86400'
+    uci -q commit luci
 fi
 cat << 'WD_EOF' > /usr/bin/lucky-watchdog
 #!/bin/sh

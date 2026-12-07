@@ -508,15 +508,21 @@ if uci -q get upnpd.config >/dev/null 2>&1; then
 	fi
 fi
 
-# 11. LuCI Web 后台 (uhttpd) 高并发与零卡顿调优：
-# 调大并发 CGI/RPC 请求上限与 Keep-Alive 复用，彻底消除 HomeProxy / Doona (Honk) 面板多节点并发测速时 Web 界面转圈或 RPC 超时
+# 11. LuCI Web 后台 (uhttpd) 高并发、零卡顿与登录稳定性调优：
+# 调大并发 CGI/RPC 请求上限，关闭 redirect_https 与 rfc1918_filter 防止内网/反代 Cookie 撕裂导致二次登录，并将会话有效期延至 24 小时
 if uci -q get uhttpd.main >/dev/null 2>&1; then
 	uci -q set uhttpd.main.max_requests='32'
 	uci -q set uhttpd.main.max_connections='200'
 	uci -q set uhttpd.main.http_keepalive='20'
 	uci -q set uhttpd.main.network_timeout='60'
 	uci -q set uhttpd.main.script_timeout='120'
+	uci -q set uhttpd.main.redirect_https='0'
+	uci -q set uhttpd.main.rfc1918_filter='0'
 	uci -q commit uhttpd
+fi
+if uci -q get luci.sauth >/dev/null 2>&1; then
+	uci -q set luci.sauth.sessiontime='86400'
+	uci -q commit luci
 fi
 
 # 12. 禁用非必要的 netserver (netperf 12865 端口) 常驻后台，减少内存占用与冗余监听端口
