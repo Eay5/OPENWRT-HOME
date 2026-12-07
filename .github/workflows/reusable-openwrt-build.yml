@@ -1076,14 +1076,45 @@ jobs:
             echo "status=failure" >> "$GITHUB_ENV"
           fi
 
-      - name: Upload firmware artifact
+      - name: Upload firmware artifact (ext4-combined-efi)
         if: env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}
+          name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-ext4-combined-efi${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-ext4-combined-efi.img.gz
           retention-days: 5
           compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (ext4-combined)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-ext4-combined${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-ext4-combined.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (squashfs-combined-efi)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-squashfs-combined-efi${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-squashfs-combined-efi.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (squashfs-combined)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-squashfs-combined${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-squashfs-combined.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
 
       - name: Upload firmware to GoFile
         if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()

@@ -395,14 +395,45 @@ jobs:
           sha256sum *.img.gz > sha256sums 2>/dev/null || true
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
 
-      - name: Upload firmware artifact
+      - name: Upload firmware artifact (ext4-combined-efi)
         if: env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.FIRMWARE_PREFIX }}${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}
+          name: ${{ env.FIRMWARE_PREFIX }}-ext4-combined-efi${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-ext4-combined-efi.img.gz
           retention-days: 5
           compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (ext4-combined)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FIRMWARE_PREFIX }}-ext4-combined${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-ext4-combined.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (squashfs-combined-efi)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FIRMWARE_PREFIX }}-squashfs-combined-efi${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-squashfs-combined-efi.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifact (squashfs-combined)
+        if: env.status == 'success' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FIRMWARE_PREFIX }}-squashfs-combined${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*-squashfs-combined.img.gz
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: ignore
 
       - name: Publish GitHub Release
         if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
