@@ -260,10 +260,13 @@ apply_sysctl_tweaks() {
 	sysctl -w net.bridge.bridge-nf-call-iptables=0 >/dev/null 2>&1 || true
 	sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1 || true
 
-	# 全局彻底禁用 IPv6
-	sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
-	sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
-	sysctl -w net.ipv6.conf.lo.disable_ipv6=1 >/dev/null 2>&1 || true
+	# 开启双栈 IPv6 路由转发并确保不禁用 IPv6（兼容 PPPoE 动态 /56 /60 前缀与 PCDN 双栈业务）
+	sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.conf.default.disable_ipv6=0 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.conf.lo.disable_ipv6=0 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.conf.default.forwarding=1 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.conf.all.accept_ra=2 >/dev/null 2>&1 || true
 }
 
 # 提前把默认 IRQ 亲和范围放开到全部核心，避免多队列网卡的中断长时间偏在 CPU0。
@@ -314,8 +317,11 @@ apply_nic_hardware_tuning() {
 		# 锁定物理网卡 PCIe 运行时电源控制为常开 (on)，彻底杜绝 D3 休眠导致的瞬断掉线
 		[ -w "$iface/device/power/control" ] && echo on >"$iface/device/power/control" 2>/dev/null || true
 
-		# 关闭 802.3az 节能以太网 (EEE)，彻底根除 Intel i225/i226 与 Realtek r8125/r8126 与交换机协商微断流
+		# 关闭 802.3az 节能以太网 (EEE) 与以太网流控 Pause 帧：
+		# 1. 根除 Intel i225/i226 与 Realtek r8125/r8126 与交换机协商微断流；
+		# 2. 防止 6 口网桥中 100M 设备 (PCDN/监控) 发送 Pause 帧拖慢同网桥 2.5G 端口
 		ethtool --set-eee "$dev" eee off >/dev/null 2>&1 || true
+		ethtool -A "$dev" autoneg off rx off tx off >/dev/null 2>&1 || true
 
 		# 扩容网卡硬件环形缓冲区 (Ring Buffer)
 		ethtool -G "$dev" rx 4096 tx 4096 >/dev/null 2>&1 || ethtool -G "$dev" rx 2048 tx 2048 >/dev/null 2>&1 || true

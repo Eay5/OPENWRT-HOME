@@ -1,0 +1,20 @@
+#!/bin/sh
+# 6 网口物理机接口热插拔续保钩子：
+# 1. PPPoE 重拨新建 pppoe-wan 时立即将 txqueuelen 从默认 3 提升至 4096；
+# 2. 物理网口重连时重新施加 Ring Buffer、关闭 EEE 节能与关闭 Pause 流控。
+[ "$ACTION" = "ifup" ] || exit 0
+
+for d in /sys/class/net/eth* /sys/class/net/br-* /sys/class/net/pppoe*; do
+	[ -d "$d" ] || continue
+	dev="${d##*/}"
+	ip link set dev "$dev" txqueuelen 4096 >/dev/null 2>&1 || true
+	case "$dev" in
+		eth*)
+			command -v ethtool >/dev/null 2>&1 || continue
+			ethtool --set-eee "$dev" eee off >/dev/null 2>&1 || true
+			ethtool -A "$dev" autoneg off rx off tx off >/dev/null 2>&1 || true
+			ethtool -G "$dev" rx 2048 tx 2048 >/dev/null 2>&1 || true
+			;;
+	esac
+done
+exit 0

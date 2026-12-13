@@ -34,8 +34,17 @@ if uci -q get network.lan >/dev/null 2>&1; then
 	uci -q set network.lan.ip6assign='60'
 	uci -q set network.lan.ipv6='1'
 	uci -q set network.lan.delegate='1'
-	uci -q commit network
 fi
+# 6 网口 br-lan 网桥关闭 STP（免开机 30s 阻塞）与 IGMP snooping（防止 IPv6 NDP/组播被误丢）
+idx=0
+while uci -q get "network.@device[$idx]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "network.@device[$idx].name")" = "br-lan" ]; then
+		uci -q set "network.@device[$idx].stp='0'"
+		uci -q set "network.@device[$idx].igmp_snooping='0'"
+	fi
+	idx=$((idx + 1))
+done
+uci -q commit network
 
 if uci -q get dhcp.lan >/dev/null 2>&1; then
 	uci -q set dhcp.lan.ignore='0'
