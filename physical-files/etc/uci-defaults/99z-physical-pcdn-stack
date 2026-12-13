@@ -205,10 +205,11 @@ if [ -f /usr/share/rpcd/ucode/luci.upnp ]; then
 	sed -i 's/th dport (\[0-9\]+) dnat ip to/th dport ([0-9]+).* dnat ip to/' /usr/share/rpcd/ucode/luci.upnp 2>/dev/null || true
 fi
 
-# 美化 LuCI 原生概览「系统」卡片：本地时间去掉 GMT+8，已运行时长改为中文（X天X小时X分X秒）
+# 美化 LuCI 原生概览「系统」卡片：本地时间去掉 GMT+8，已运行时长改为中文（X天X小时X分X秒），并清理预压缩 .gz 缓存
 if [ -f /www/luci-static/resources/view/status/include/10_system.js ]; then
+	rm -f /www/luci-static/resources/view/status/include/10_system.js.gz 2>/dev/null || true
 	sed -i -E "s/'%t'\.format\(systeminfo\.uptime\)/(function(s){var d=Math.floor(s\/86400),h=Math.floor((s%86400)\/3600),m=Math.floor((s%3600)\/60),sec=Math.floor(s%60);return (d>0?d+'天':'')+(h>0||d>0?h+'小时':'')+(m>0||h>0||d>0?m+'分':'')+sec+'秒';})(systeminfo.uptime)/g" /www/luci-static/resources/view/status/include/10_system.js 2>/dev/null || true
-	sed -i -E "s/\[ _\('Local Time'\),(\s*)datestr \]/[ _('Local Time'),\1datestr ? datestr.replace(\/\\\\s*GMT[+-]\\\\d+\\\\s*\/g, ' ') : datestr ]/g" /www/luci-static/resources/view/status/include/10_system.js 2>/dev/null || true
+	sed -i -E "s/_\('Local Time'\),[[:space:]]*datestr/_\('Local Time'\),(datestr?datestr.replace(\/[[:space:]]*GMT[+-][0-9]+[[:space:]]*\/g,' '):datestr)/g" /www/luci-static/resources/view/status/include/10_system.js 2>/dev/null || true
 fi
 
 # ==============================================================================
