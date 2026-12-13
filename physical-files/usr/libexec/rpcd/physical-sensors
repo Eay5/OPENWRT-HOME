@@ -1,5 +1,6 @@
 #!/bin/sh
-# LuCI 状态概览硬件传感器 ubus RPC 插件（CPU/主板/芯片组/NVMe 硬盘温度 + CPU 频率 + 物理网口速率）
+# LuCI 状态概览物理机实时作战仪表盘 ubus RPC 插件
+# 纯读取内核 sysfs/proc/tc，0 外部重负载，每 5 秒随 LuCI 概览自动刷新
 . /usr/share/libubox/jshn.sh
 
 case "$1" in
@@ -11,61 +12,106 @@ case "$1" in
 			info)
 				json_init
 
-				# 1. CPU 温度 / 主板 / 芯片组 / NVMe 温度（优先读取 hwmon sysfs，0 外部开销）
-				cpu_temp=""
-				nvme_temp=""
-				pch_temp=""
-				board_temp=""
-
+				# 1. 硬件温度 (hwmon sysfs)
+				cpu_temp=""; nvme_temp=""; pch_temp=""; board_temp=""
 				for hw in /sys/class/hwmon/hwmon*; do
 					[ -d "$hw" ] || continue
 					name="$(cat "$hw/name" 2>/dev/null)"
+					t="$(cat "$hw/temp1_input" 2>/dev/null)"
+					[ -n "$t" ] || continue
 					case "$name" in
-						coretemp|k10temp|zenpower)
-							t="$(cat "$hw/temp1_input" 2>/dev/null)"
-							[ -n "$t" ] && cpu_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
-							;;
-						nvme)
-							t="$(cat "$hw/temp1_input" 2>/dev/null)"
-							[ -n "$t" ] && nvme_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
-							;;
-						pch_*)
-							t="$(cat "$hw/temp1_input" 2>/dev/null)"
-							[ -n "$t" ] && pch_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
-							;;
-						acpitz)
-							t="$(cat "$hw/temp1_input" 2>/dev/null)"
-							[ -n "$t" ] && board_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
-							;;
+						coretemp|k10temp|zenpower) cpu_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")" ;;
+						nvme) nvme_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")" ;;
+						pch_*) pch_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")" ;;
+						acpitz) board_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")" ;;
 					esac
 				done
 
-				# 2. CPU 实时频率与调速器
+				# 2. CPU 频率与调速器
 				gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "N/A")"
-				freq_mhz="$(awk '{sum+=$1; n++} END{if(n>0) printf "%.0f", sum/n/1000; else print "N/A"}' /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null || echo "N/A")"
+				freq_mhz="$(awk '{sum+=$1; n++} END{if(n>0) printf "%.0f", sum/n/1000; else print "N/A"}' /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null)"
 
-				# 3. 物理网口速率摘要
+				# 3. 实时宽带与 PCDN 速率计算 (5 秒滑动差值，单位 Mbps)
+				# 注：PCDN 设备的上传流量从路由器 LAN 口视角为 eth1/eth2 的 rx_bytes
+				now="$(date +%s)"
+				wan_rx="$(cat /sys/class/net/pppoe-wan/statistics/rx_bytes 2>/dev/null || echo 0)"
+				wan_tx="$(cat /sys/class/net/pppoe-wan/statistics/tx_bytes 2>/dev/null || echo 0)"
+				e1_rx="$(cat /sys/class/net/eth1/statistics/rx_bytes 2>/dev/null || echo 0)"
+				e2_rx="$(cat /sys/class/net/eth2/statistics/rx_bytes 2>/dev/null || echo 0)"
+
+				wan_dl_mbps="0.0"; wan_ul_mbps="0.0"; pcdn1_mbps="0.0"; pcdn2_mbps="0.0"
+				stat_file="/tmp/.phy_bw_stat"
+				if [ -f "$stat_file" ]; then
+					read -r p_ts p_wrx p_wtx p_e1 p_e2 < "$stat_file"
+					dt=$((now - p_ts))
+					if [ "$dt" -ge 1 ] && [ "$dt" -le 300 ]; then
+						wan_dl_mbps="$(awk -v a="$wan_rx" -v b="$p_wrx" -v t="$dt" 'BEGIN{d=a-b; if(d<0) d=0; printf "%.1f", d*8/t/1000000}')"
+						wan_ul_mbps="$(awk -v a="$wan_tx" -v b="$p_wtx" -v t="$dt" 'BEGIN{d=a-b; if(d<0) d=0; printf "%.1f", d*8/t/1000000}')"
+						pcdn1_mbps="$(awk -v a="$e1_rx" -v b="$p_e1" -v t="$dt" 'BEGIN{d=a-b; if(d<0) d=0; printf "%.1f", d*8/t/1000000}')"
+						pcdn2_mbps="$(awk -v a="$e2_rx" -v b="$p_e2" -v t="$dt" 'BEGIN{d=a-b; if(d<0) d=0; printf "%.1f", d*8/t/1000000}')"
+					fi
+				fi
+				echo "$now $wan_rx $wan_tx $e1_rx $e2_rx" > "$stat_file"
+
+				# 4. 累计流量统计 (GB)
+				wan_dl_gb="$(awk -v b="$wan_rx" 'BEGIN{printf "%.2f", b/1073741824}')"
+				wan_ul_gb="$(awk -v b="$wan_tx" 'BEGIN{printf "%.2f", b/1073741824}')"
+				pcdn1_gb="$(awk -v b="$e1_rx" 'BEGIN{printf "%.2f", b/1073741824}')"
+				pcdn2_gb="$(awk -v b="$e2_rx" 'BEGIN{printf "%.2f", b/1073741824}')"
+
+				# 5. SQM CAKE Best Effort 日常实时延迟
+				cake_delay="$(tc -s qdisc show dev pppoe-wan 2>/dev/null | awk '/av_delay/{print $3; exit}')"
+				[ -z "$cake_delay" ] && cake_delay="N/A"
+				sqm_up="0"
+				tc qdisc show dev pppoe-wan 2>/dev/null | grep -q "cake" && sqm_up="1"
+
+				# 6. 物理网口速率明细
 				nics_str=""
 				for d in /sys/class/net/eth*; do
 					[ -d "$d" ] || continue
 					n="${d##*/}"
-					st="$(cat "$d/operstate" 2>/dev/null)"
-					if [ "$st" = "up" ]; then
-						spd="$(cat "$d/speed" 2>/dev/null || echo "?")"
-						item="${n}:${spd}M"
+					if [ "$(cat "$d/operstate" 2>/dev/null)" = "up" ]; then
+						item="${n}:$(cat "$d/speed" 2>/dev/null || echo ?)M"
 					else
 						item="${n}:DOWN"
 					fi
-					[ -n "$nics_str" ] && nics_str="${nics_str} | ${item}" || nics_str="${item}"
+					[ -n "$nics_str" ] && nics_str="${nics_str},${item}" || nics_str="${item}"
 				done
+
+				# 7. 核心服务运行状态与 Conntrack
+				chk_proc() { pidof "$1" >/dev/null 2>&1 && echo "1" || echo "0"; }
+				svc_agh="$(chk_proc AdGuardHome)"
+				svc_sdns="$(chk_proc smartdns)"
+				svc_lucky="$(chk_proc lucky)"
+				svc_upnp="$(chk_proc miniupnpd)"
+				svc_irq="$(chk_proc irqbalance)"
+				ct_cur="$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)"
+				ct_max="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)"
 
 				json_add_string "cpu_temp" "${cpu_temp:-N/A}"
 				json_add_string "nvme_temp" "${nvme_temp:-N/A}"
 				json_add_string "pch_temp" "${pch_temp:-N/A}"
 				json_add_string "board_temp" "${board_temp:-N/A}"
 				json_add_string "cpu_governor" "$gov"
-				json_add_string "cpu_freq_mhz" "$freq_mhz"
+				json_add_string "cpu_freq_mhz" "${freq_mhz:-N/A}"
+				json_add_string "wan_dl_mbps" "$wan_dl_mbps"
+				json_add_string "wan_ul_mbps" "$wan_ul_mbps"
+				json_add_string "pcdn1_mbps" "$pcdn1_mbps"
+				json_add_string "pcdn2_mbps" "$pcdn2_mbps"
+				json_add_string "wan_dl_gb" "$wan_dl_gb"
+				json_add_string "wan_ul_gb" "$wan_ul_gb"
+				json_add_string "pcdn1_gb" "$pcdn1_gb"
+				json_add_string "pcdn2_gb" "$pcdn2_gb"
+				json_add_string "cake_delay" "$cake_delay"
+				json_add_string "sqm_up" "$sqm_up"
 				json_add_string "nics" "${nics_str:-N/A}"
+				json_add_string "svc_agh" "$svc_agh"
+				json_add_string "svc_sdns" "$svc_sdns"
+				json_add_string "svc_lucky" "$svc_lucky"
+				json_add_string "svc_upnp" "$svc_upnp"
+				json_add_string "svc_irq" "$svc_irq"
+				json_add_string "ct_cur" "$ct_cur"
+				json_add_string "ct_max" "$ct_max"
 				json_dump
 				;;
 		esac
