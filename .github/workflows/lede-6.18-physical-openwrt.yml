@@ -62,7 +62,7 @@ jobs:
       runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
       enable_ssh: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true' }}
       config_file: lede-6.18-physical.config
-      diy_p1_sh: lede-6.18-part1.sh
+      diy_p1_sh: lede-6.18-physical-part1.sh
       diy_p2_sh: lede-6.18-physical-part2.sh
       config_sync_mode: physical
       firmware_artifact_prefix: LEDE-6.18-Physical-2.5G

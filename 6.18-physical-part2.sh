@@ -195,6 +195,7 @@ detect_enabled_apps() {
     config_is_enabled CONFIG_PACKAGE_luci-app-smartdns && apps+=("SmartDNS")
     config_is_enabled CONFIG_PACKAGE_adguardhome && apps+=("AdGuardHome")
     config_is_enabled CONFIG_PACKAGE_luci-app-sqm && apps+=("SQM-CAKE")
+    config_is_enabled CONFIG_PACKAGE_luci-app-lucky && apps+=("Lucky")
     config_is_enabled CONFIG_PACKAGE_luci-app-dockerman && apps+=("Docker")
     config_is_enabled CONFIG_PACKAGE_luci-app-turboacc && apps+=("Turbo ACC")
 
