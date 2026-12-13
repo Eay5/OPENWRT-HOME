@@ -1,0 +1,10 @@
+{
+	"luci-mod-status-sensors": {
+		"description": "Grant read access to physical hardware sensors for LuCI status overview",
+		"read": {
+			"ubus": {
+				"physical-sensors": [ "info" ]
+			}
+		}
+	}
+}

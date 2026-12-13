@@ -1,0 +1,73 @@
+#!/bin/sh
+# LuCI 状态概览硬件传感器 ubus RPC 插件（CPU/主板/芯片组/NVMe 硬盘温度 + CPU 频率 + 物理网口速率）
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+	list)
+		echo '{ "info": {} }'
+		;;
+	call)
+		case "$2" in
+			info)
+				json_init
+
+				# 1. CPU 温度 / 主板 / 芯片组 / NVMe 温度（优先读取 hwmon sysfs，0 外部开销）
+				cpu_temp=""
+				nvme_temp=""
+				pch_temp=""
+				board_temp=""
+
+				for hw in /sys/class/hwmon/hwmon*; do
+					[ -d "$hw" ] || continue
+					name="$(cat "$hw/name" 2>/dev/null)"
+					case "$name" in
+						coretemp|k10temp|zenpower)
+							t="$(cat "$hw/temp1_input" 2>/dev/null)"
+							[ -n "$t" ] && cpu_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
+							;;
+						nvme)
+							t="$(cat "$hw/temp1_input" 2>/dev/null)"
+							[ -n "$t" ] && nvme_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
+							;;
+						pch_*)
+							t="$(cat "$hw/temp1_input" 2>/dev/null)"
+							[ -n "$t" ] && pch_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
+							;;
+						acpitz)
+							t="$(cat "$hw/temp1_input" 2>/dev/null)"
+							[ -n "$t" ] && board_temp="$(awk "BEGIN{printf \"%.1f\", $t/1000}")"
+							;;
+					esac
+				done
+
+				# 2. CPU 实时频率与调速器
+				gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "N/A")"
+				freq_mhz="$(awk '{sum+=$1; n++} END{if(n>0) printf "%.0f", sum/n/1000; else print "N/A"}' /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null || echo "N/A")"
+
+				# 3. 物理网口速率摘要
+				nics_str=""
+				for d in /sys/class/net/eth*; do
+					[ -d "$d" ] || continue
+					n="${d##*/}"
+					st="$(cat "$d/operstate" 2>/dev/null)"
+					if [ "$st" = "up" ]; then
+						spd="$(cat "$d/speed" 2>/dev/null || echo "?")"
+						item="${n}:${spd}M"
+					else
+						item="${n}:DOWN"
+					fi
+					[ -n "$nics_str" ] && nics_str="${nics_str} | ${item}" || nics_str="${item}"
+				done
+
+				json_add_string "cpu_temp" "${cpu_temp:-N/A}"
+				json_add_string "nvme_temp" "${nvme_temp:-N/A}"
+				json_add_string "pch_temp" "${pch_temp:-N/A}"
+				json_add_string "board_temp" "${board_temp:-N/A}"
+				json_add_string "cpu_governor" "$gov"
+				json_add_string "cpu_freq_mhz" "$freq_mhz"
+				json_add_string "nics" "${nics_str:-N/A}"
+				json_dump
+				;;
+		esac
+		;;
+esac

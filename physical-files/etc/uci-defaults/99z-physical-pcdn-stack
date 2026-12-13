@@ -38,12 +38,11 @@ if uci -q get network.lan >/dev/null 2>&1; then
 fi
 if uci -q get network.wan >/dev/null 2>&1; then
 	uci -q set network.wan.ipv6='auto'
+	uci -q set network.wan.delegate='1'
 	uci -q set network.wan.norelease='1'
 fi
-if uci -q get network.wan6 >/dev/null 2>&1; then
-	uci -q set network.wan6.device='eth0'
-	uci -q set network.wan6.proto='dhcpv6'
-fi
+# 移除独立的 eth0 wan6，避免与 PPPoE wan.ipv6='auto' 自动生成的 wan_6 双 odhcp6c 冲突导致 br-lan 拿不到 /60 前缀
+uci -q delete network.wan6 2>/dev/null || true
 # 6 网口物理机网口角色兜底校正：多网口时强制确保 eth0=WAN、eth1..ethN 全部并入 br-lan，防止被 x86 默认 02_network 抢占
 eth_count="$(ls /sys/class/net/ 2>/dev/null | grep -c '^eth[0-9]\+$' || true)"
 if [ "${eth_count:-0}" -gt 1 ]; then
@@ -51,10 +50,9 @@ if [ "${eth_count:-0}" -gt 1 ]; then
 	uci -q set network.wan.device='eth0'
 	uci -q set network.wan.proto='pppoe'
 	uci -q set network.wan.ipv6='auto'
+	uci -q set network.wan.delegate='1'
 	uci -q set network.wan.norelease='1'
-	uci -q set network.wan6='interface'
-	uci -q set network.wan6.device='eth0'
-	uci -q set network.wan6.proto='dhcpv6'
+	uci -q delete network.wan6 2>/dev/null || true
 fi
 
 # 6 网口 br-lan 网桥关闭 STP（免开机 30s 阻塞）与 IGMP snooping（防止 IPv6 NDP/组播被误丢），并确保 eth1..ethN 全部入桥
@@ -124,6 +122,7 @@ uci -q set dhcp.pcdn_box2.dns='1'
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].port='5354'
 	uci -q set dhcp.@dnsmasq[0].noresolv='1'
+	uci -q set dhcp.@dnsmasq[0].dns_redirect='0'
 	uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
 	uci -q set dhcp.@dnsmasq[0].cachesize='1000'
 	uci -q del dhcp.@dnsmasq[0].server 2>/dev/null || true
@@ -175,6 +174,7 @@ if id adguardhome >/dev/null 2>&1; then
 	chown -R adguardhome:adguardhome /etc/adguardhome /var/adguardhome 2>/dev/null || true
 fi
 if [ -f /etc/config/adguardhome ]; then
+	uci -q set adguardhome.config.enabled='1'
 	uci -q set adguardhome.config.config='/etc/adguardhome/adguardhome.yaml'
 	uci -q set adguardhome.config.workdir='/var/adguardhome'
 	uci -q commit adguardhome
@@ -228,5 +228,13 @@ if [ -f /etc/config/sqm ]; then
 fi
 
 sysctl -p /etc/sysctl.d/99-physical-pcdn.conf >/dev/null 2>&1 || true
+
+# 开启 irqbalance（OpenWrt 默认 enabled='0'）与 odhcpd，确保 8 核中断均衡与双栈 IPv6 RA/DHCPv6 正常广播
+if uci -q get irqbalance.irqbalance >/dev/null 2>&1; then
+	uci -q set irqbalance.irqbalance.enabled='1'
+	uci -q commit irqbalance
+	[ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance enable >/dev/null 2>&1 || true
+fi
+[ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd enable >/dev/null 2>&1 || true
 
 exit 0
