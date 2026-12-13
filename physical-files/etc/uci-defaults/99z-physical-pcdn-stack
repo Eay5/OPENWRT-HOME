@@ -223,7 +223,7 @@ if [ -f /etc/config/sqm ]; then
 	uci -q set sqm.eth1.ingress_ecn='ECN'
 	uci -q set sqm.eth1.egress_ecn='ECN'
 	uci -q set sqm.eth1.iqdisc_opts='nat dual-dsthost ingress diffserv4'
-	uci -q set sqm.eth1.eqdisc_opts='nat dual-srchost ack-filter diffserv4'
+	uci -q set sqm.eth1.eqdisc_opts='nat dual-srchost ack-filter diffserv4 regional memlimit 32Mb'
 	uci -q set sqm.eth1.linklayer='ethernet'
 	uci -q set sqm.eth1.use_mq='0'
 	uci -q set sqm.eth1.overhead='44'
