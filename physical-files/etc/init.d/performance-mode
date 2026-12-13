@@ -438,6 +438,8 @@ apply_route_initcwnd() {
 
 # 启动时按顺序应用根分区免写放大挂载、CPU、Intel P-State、网络栈、IRQ、网卡硬件/UDP GRO、队列分流、TCP 首包窗口加速及核心进程保护调优。
 start() {
+	mkdir -p /tmp/sysinfo 2>/dev/null || true
+	echo "eay的路由器" >/tmp/sysinfo/model 2>/dev/null || true
 	mount -o remount,noatime / 2>/dev/null || true
 	mkdir -p /tmp/resolv.conf.d 2>/dev/null || true
 	if [ ! -s /tmp/resolv.conf.d/resolv.conf.auto ]; then
