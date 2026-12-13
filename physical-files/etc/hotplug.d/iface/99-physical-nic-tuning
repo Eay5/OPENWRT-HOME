@@ -13,7 +13,7 @@ for d in /sys/class/net/eth* /sys/class/net/br-* /sys/class/net/pppoe*; do
 			command -v ethtool >/dev/null 2>&1 || continue
 			ethtool --set-eee "$dev" eee off >/dev/null 2>&1 || true
 			ethtool -A "$dev" autoneg off rx off tx off >/dev/null 2>&1 || true
-			ethtool -G "$dev" rx 2048 tx 2048 >/dev/null 2>&1 || true
+			ethtool -G "$dev" rx 4096 tx 4096 >/dev/null 2>&1 || ethtool -G "$dev" rx 2048 tx 2048 >/dev/null 2>&1 || true
 			;;
 	esac
 done

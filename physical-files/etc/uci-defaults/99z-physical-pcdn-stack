@@ -9,7 +9,7 @@ if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
 	uci -q set firewall.@defaults[0].flow_offloading='0'
 	uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 	uci -q set firewall.@defaults[0].syn_flood='0'
-	uci -q set firewall.@defaults[0].fullcone='1'
+	uci -q set firewall.@defaults[0].fullcone='2'
 fi
 
 # 开启 WAN 区域 MSS 钳制，防止 PPPoE IPv4/IPv6 TCP 大包卡死
@@ -34,6 +34,14 @@ if uci -q get network.lan >/dev/null 2>&1; then
 	uci -q set network.lan.ip6assign='60'
 	uci -q set network.lan.ipv6='1'
 	uci -q set network.lan.delegate='1'
+fi
+if uci -q get network.wan >/dev/null 2>&1; then
+	uci -q set network.wan.ipv6='auto'
+	uci -q set network.wan.norelease='1'
+fi
+if uci -q get network.wan6 >/dev/null 2>&1; then
+	uci -q set network.wan6.device='eth0'
+	uci -q set network.wan6.proto='dhcpv6'
 fi
 # 6 网口 br-lan 网桥关闭 STP（免开机 30s 阻塞）与 IGMP snooping（防止 IPv6 NDP/组播被误丢）
 idx=0
@@ -65,20 +73,26 @@ if uci -q get dhcp.lan >/dev/null 2>&1; then
 	uci -q add_list dhcp.lan.dhcp_option='6,192.168.1.1'
 fi
 
-# 固定 2 台 PCDN 设备静态 IPv4 与 DHCPv6 hostid（可扩展结构）
-uci -q set dhcp.pcdn1='host'
-uci -q set dhcp.pcdn1.name='PCDN-1'
-uci -q set dhcp.pcdn1.mac='2c:c4:4f:a0:e7:9f'
-uci -q set dhcp.pcdn1.ip='192.168.1.137'
-uci -q set dhcp.pcdn1.hostid='137'
-uci -q set dhcp.pcdn1.dns='1'
+# 固定 2 台 PCDN 设备静态 IPv4、DHCPv6 hostid 与独立 DNS Tag（双重确保 PCDN 绕过 AGH/SmartDNS）
+uci -q set dhcp.pcdn='tag'
+uci -q del dhcp.pcdn.dhcp_option 2>/dev/null || true
+uci -q add_list dhcp.pcdn.dhcp_option='6,119.29.29.29,180.184.1.1,223.5.5.5'
 
-uci -q set dhcp.pcdn2='host'
-uci -q set dhcp.pcdn2.name='PCDN-2'
-uci -q set dhcp.pcdn2.mac='2c:c4:4f:a1:3d:f6'
-uci -q set dhcp.pcdn2.ip='192.168.1.249'
-uci -q set dhcp.pcdn2.hostid='249'
-uci -q set dhcp.pcdn2.dns='1'
+uci -q set dhcp.pcdn_box1='host'
+uci -q set dhcp.pcdn_box1.name='pcdn-137'
+uci -q set dhcp.pcdn_box1.mac='2c:c4:4f:a0:e7:9f'
+uci -q set dhcp.pcdn_box1.ip='192.168.1.137'
+uci -q set dhcp.pcdn_box1.hostid='137'
+uci -q set dhcp.pcdn_box1.tag='pcdn'
+uci -q set dhcp.pcdn_box1.dns='1'
+
+uci -q set dhcp.pcdn_box2='host'
+uci -q set dhcp.pcdn_box2.name='pcdn-249'
+uci -q set dhcp.pcdn_box2.mac='2c:c4:4f:a1:3d:f6'
+uci -q set dhcp.pcdn_box2.ip='192.168.1.249'
+uci -q set dhcp.pcdn_box2.hostid='249'
+uci -q set dhcp.pcdn_box2.tag='pcdn'
+uci -q set dhcp.pcdn_box2.dns='1'
 
 # ==============================================================================
 # 3. DNS 三层解耦串联架构 (AdGuard Home :53 -> SmartDNS :653 / dnsmasq :5354)
@@ -129,10 +143,16 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q commit smartdns
 fi
 
-# 3.3 AdGuard Home：运行数据放入 /var (tmpfs 内存盘) 保护 SSD，监听 [::]:53 与 Web :3001
-mkdir -p /var/adguardhome
+# 3.3 AdGuard Home：适配官方 ujail 非 root 权限与 /etc/adguardhome/adguardhome.yaml 路径，运行数据放入 /var (tmpfs 内存盘)
+mkdir -p /etc/adguardhome /var/adguardhome
+if [ ! -f /etc/adguardhome/adguardhome.yaml ] && [ -f /etc/adguardhome.yaml ]; then
+	cp -f /etc/adguardhome.yaml /etc/adguardhome/adguardhome.yaml
+fi
+if id adguardhome >/dev/null 2>&1; then
+	chown -R adguardhome:adguardhome /etc/adguardhome /var/adguardhome 2>/dev/null || true
+fi
 if [ -f /etc/config/adguardhome ]; then
-	uci -q set adguardhome.config.config='/etc/adguardhome.yaml'
+	uci -q set adguardhome.config.config='/etc/adguardhome/adguardhome.yaml'
 	uci -q set adguardhome.config.workdir='/var/adguardhome'
 	uci -q commit adguardhome
 fi
@@ -141,40 +161,47 @@ if [ -x /etc/init.d/adguardhome ]; then
 fi
 
 # ==============================================================================
-# 4. UPnP (miniupnpd) 2.5G/1G 优化，保障 PCDN 动态端口映射
+# 4. UPnP (miniupnpd) 2.5G/1G 双栈优化，保障 PCDN 动态端口映射
 # ==============================================================================
 if uci -q get upnpd.config >/dev/null 2>&1; then
 	uci -q set upnpd.config.enabled='1'
+	uci -q set upnpd.config.force_forwarding='1'
+	uci -q set upnpd.config.igdv1='1'
+	uci -q set upnpd.config.ipv6_disable='0'
 	uci -q set upnpd.config.enable_upnp='1'
 	uci -q set upnpd.config.enable_natpmp='1'
 	uci -q set upnpd.config.download='312500'
 	uci -q set upnpd.config.upload='125000'
+	uci -q set upnpd.config.clean_ruleset_interval='600'
+	uci -q set upnpd.config.clean_ruleset_threshold='20'
 	uci -q commit upnpd
 	[ -x /etc/init.d/miniupnpd ] && /etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
 fi
 
 # ==============================================================================
-# 5. SQM CAKE (diffserv4) 预置模板：默认关闭，填入实际宽带上下行速率后即可一键启用
+# 5. SQM CAKE (layer_cake.qos + diffserv4) 1:1 实机参数，开箱即启用（上行 92000 kbit/s）
 # ==============================================================================
 if [ -f /etc/config/sqm ]; then
 	uci -q set sqm.eth1='queue'
-	uci -q set sqm.eth1.enabled='0'
+	uci -q set sqm.eth1.enabled='1'
 	uci -q set sqm.eth1.interface='pppoe-wan'
 	uci -q set sqm.eth1.download='0'
-	uci -q set sqm.eth1.upload='100000'
+	uci -q set sqm.eth1.upload='92000'
 	uci -q set sqm.eth1.qdisc='cake'
-	uci -q set sqm.eth1.script='piece_of_cake.qos'
+	uci -q set sqm.eth1.script='layer_cake.qos'
 	uci -q set sqm.eth1.qdisc_advanced='1'
 	uci -q set sqm.eth1.qdisc_really_really_advanced='1'
-	uci -q set sqm.eth1.squash_dscp='0'
-	uci -q set sqm.eth1.squash_ingress='0'
+	uci -q set sqm.eth1.itarget='auto'
+	uci -q set sqm.eth1.etarget='auto'
 	uci -q set sqm.eth1.ingress_ecn='ECN'
-	uci -q set sqm.eth1.egress_ecn='NOECN'
-	uci -q set sqm.eth1.iqdisc_opts='diffserv4 dual-dsthost nat ingress'
-	uci -q set sqm.eth1.eqdisc_opts='diffserv4 dual-srchost nat ack-filter'
+	uci -q set sqm.eth1.egress_ecn='ECN'
+	uci -q set sqm.eth1.iqdisc_opts='nat dual-dsthost ingress diffserv4'
+	uci -q set sqm.eth1.eqdisc_opts='nat dual-srchost ack-filter diffserv4'
 	uci -q set sqm.eth1.linklayer='ethernet'
+	uci -q set sqm.eth1.use_mq='0'
 	uci -q set sqm.eth1.overhead='44'
 	uci -q commit sqm
+	[ -x /etc/init.d/sqm ] && /etc/init.d/sqm enable >/dev/null 2>&1 || true
 fi
 
 sysctl -p /etc/sysctl.d/99-physical-pcdn.conf >/dev/null 2>&1 || true
