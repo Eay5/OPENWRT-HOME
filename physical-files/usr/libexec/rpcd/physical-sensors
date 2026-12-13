@@ -27,9 +27,11 @@ case "$1" in
 					esac
 				done
 
-				# 2. CPU 频率与调速器
+				# 2. CPU 频率、调速器与中文已运行时长
 				gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "N/A")"
 				freq_mhz="$(awk '{sum+=$1; n++} END{if(n>0) printf "%.0f", sum/n/1000; else print "N/A"}' /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null)"
+				uptime_cn="$(awk '{s=int($1); d=int(s/86400); h=int((s%86400)/3600); m=int((s%3600)/60); sec=s%60; if(d>0) printf "%d天 %d小时 %d分 %d秒", d, h, m, sec; else if(h>0) printf "%d小时 %d分 %d秒", h, m, sec; else printf "%d分 %d秒", m, sec}' /proc/uptime 2>/dev/null || echo "N/A")"
+				load_avg="$(awk '{print $1" / "$2" / "$3}' /proc/loadavg 2>/dev/null || echo "N/A")"
 
 				# 3. 实时宽带与 PCDN 速率计算 (5 秒滑动差值，单位 Mbps)
 				# 注：PCDN 设备的上传流量从路由器 LAN 口视角为 eth1/eth2 的 rx_bytes
@@ -94,6 +96,8 @@ case "$1" in
 				json_add_string "board_temp" "${board_temp:-N/A}"
 				json_add_string "cpu_governor" "$gov"
 				json_add_string "cpu_freq_mhz" "${freq_mhz:-N/A}"
+				json_add_string "uptime_cn" "${uptime_cn:-N/A}"
+				json_add_string "load_avg" "${load_avg:-N/A}"
 				json_add_string "wan_dl_mbps" "$wan_dl_mbps"
 				json_add_string "wan_ul_mbps" "$wan_ul_mbps"
 				json_add_string "pcdn1_mbps" "$pcdn1_mbps"
