@@ -230,7 +230,7 @@ for proc in dnsmasq smartdns sing-box honk honk-core lucky uhttpd; do
 		renice -5 "$pid" >/dev/null 2>&1 || renice -n -5 -p "$pid" >/dev/null 2>&1 || true
 	done
 done
-# 严禁在 iface hotplug 中重启 performance-mode，避免触发 Intel igc/Realtek 网卡 ethtool -G/-A 重置引发全网口 Link Down/Up 死循环
+# 严禁在 hotplug.d/iface 中重启 performance-mode（其内含 ethtool -G/-A 会重置 Intel igc 网卡导致 Link Down/Up 死循环）
 HOTPLUG_EOF
 chmod +x /etc/hotplug.d/iface/99-tun-tuning
 
