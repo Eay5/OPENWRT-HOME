@@ -8,9 +8,8 @@
 
 board_config_update
 
-# 如果当前机型已经有板级网络定义，就不要覆盖，避免把专用机型的固定口位映射改坏。
-json_is_a network object && exit 0
-
+# 强制覆盖 x86 默认 02_network (其默认把 eth0 设成 LAN、eth1 设成 WAN、忽略 eth2+)，
+# 统一确保多网口物理机严格按 eth0=WAN、eth1..ethN=br-lan 划分。
 ethnum="$(ls /sys/class/net/ 2>/dev/null | grep -c '^eth[0-9]\+$' || true)"
 [ "${ethnum:-0}" -eq 0 ] && exit 0
 
