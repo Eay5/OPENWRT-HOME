@@ -200,6 +200,10 @@ if uci -q get upnpd.config >/dev/null 2>&1; then
 	uci -q commit upnpd
 	[ -x /etc/init.d/miniupnpd ] && /etc/init.d/miniupnpd enable >/dev/null 2>&1 || true
 fi
+# 修复上游 luci-app-upnp 正则未兼容 nftables "counter packets X bytes Y" 字段导致网页映射列表为空的 BUG
+if [ -f /usr/share/rpcd/ucode/luci.upnp ]; then
+	sed -i 's/th dport (\[0-9\]+) dnat ip to/th dport ([0-9]+).* dnat ip to/' /usr/share/rpcd/ucode/luci.upnp 2>/dev/null || true
+fi
 
 # ==============================================================================
 # 5. SQM CAKE (layer_cake.qos + diffserv4) 1:1 实机参数，开箱即启用（上行 92000 kbit/s）
