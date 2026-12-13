@@ -1,0 +1,3 @@
+# 动态前缀永久生效的 PCDN IPv6 入站放行（使用负掩码仅匹配后 64 位后缀，宽带重拨换前缀无需修改）
+# 匹配 DHCPv6 固定 hostid (::137, ::249) 与 SLAAC EUI-64 后缀
+oifname "br-lan" ip6 daddr & ::ffff:ffff:ffff:ffff { ::137, ::249, ::2ec4:4fff:fea0:e79f, ::2ec4:4fff:fea1:3df6 } counter accept comment "PCDN IPv6 dynamic prefix inbound"

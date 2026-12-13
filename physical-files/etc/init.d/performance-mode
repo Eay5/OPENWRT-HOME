@@ -69,9 +69,14 @@ is_intel_cpu() {
 	grep -q 'vendor_id[[:space:]]*:[[:space:]]*GenuineIntel' /proc/cpuinfo 2>/dev/null
 }
 
-# 把 CPU governor 和 EPP 拉到性能档，减少路由场景下的突发降频。
+# Intel intel_pstate 驱动下使用 powersave + HWP 动态节能（低负载降温降耗、突发流量瞬间睿频）；
+# 非 intel_pstate 平台则回退 performance。
 apply_cpu_governor() {
-	local available_file epp_file governor_file
+	local available_file epp_file governor_file target_gov="performance"
+
+	if is_intel_cpu && [ -d /sys/devices/system/cpu/intel_pstate ]; then
+		target_gov="powersave"
+	fi
 
 	for governor_file in \
 		/sys/devices/system/cpu/cpufreq/policy*/scaling_governor \
@@ -79,8 +84,8 @@ apply_cpu_governor() {
 		[ -f "$governor_file" ] || continue
 
 		available_file="${governor_file%/*}/scaling_available_governors"
-		if [ -f "$available_file" ] && grep -qw performance "$available_file"; then
-			echo performance >"$governor_file" 2>/dev/null || true
+		if [ -f "$available_file" ] && grep -qw "$target_gov" "$available_file"; then
+			echo "$target_gov" >"$governor_file" 2>/dev/null || true
 		fi
 	done
 
@@ -90,18 +95,18 @@ apply_cpu_governor() {
 		[ -f "$epp_file" ] || continue
 
 		available_file="${epp_file%/*}/energy_performance_available_preferences"
-		if [ -f "$available_file" ] && grep -qw performance "$available_file"; then
+		if [ "$target_gov" = "powersave" ] && [ -f "$available_file" ] && grep -qw balance_performance "$available_file"; then
+			echo balance_performance >"$epp_file" 2>/dev/null || true
+		elif [ -f "$available_file" ] && grep -qw performance "$available_file"; then
 			echo performance >"$epp_file" 2>/dev/null || true
 		fi
 	done
 }
 
-# 针对 Intel/AMD P-State、HWP 与 CPU C-States 深睡眠做满血低延迟优化：
-# 1. 放开 Turbo 睿频 (no_turbo=0 / boost=1)；
-# 2. 拉满最高与最低性能百分比 (max_perf_pct=100, min_perf_pct=100)，消除 HWP 空闲降频爬坡延迟；
-# 3. 打开 HWP dynamic boost；
-# 4. 把 energy_perf_bias 设为 0，优先性能而不是省电；
-# 5. 禁用唤醒延迟 > 30us 的深层 C-States (C6/C8/C10)，杜绝 Intel i225/i226 / Realtek 2.5G 网卡唤醒抖动。
+# 针对 Intel P-State/HWP 启用动态节能 + 突发睿频：
+# 1. 放开 Turbo 睿频 (no_turbo=0 / boost=1) 与最大性能百分比 100%；
+# 2. 开启 hwp_dynamic_boost=1，保障 PCDN/日常突发流量瞬间拉满睿频；
+# 3. 不锁死 min_perf_pct，让低负载自然降频降温。
 apply_intel_pstate_tweaks() {
 	local epb_file state_dir latency
 	local pstate_dir="/sys/devices/system/cpu/intel_pstate"
@@ -111,13 +116,12 @@ apply_intel_pstate_tweaks() {
 
 	if is_intel_cpu && [ -d "$pstate_dir" ]; then
 		[ -f "$pstate_dir/max_perf_pct" ] && echo 100 >"$pstate_dir/max_perf_pct" 2>/dev/null || true
-		[ -f "$pstate_dir/min_perf_pct" ] && echo 100 >"$pstate_dir/min_perf_pct" 2>/dev/null || true
 		[ -f "$pstate_dir/no_turbo" ] && echo 0 >"$pstate_dir/no_turbo" 2>/dev/null || true
 		[ -f "$pstate_dir/hwp_dynamic_boost" ] && echo 1 >"$pstate_dir/hwp_dynamic_boost" 2>/dev/null || true
 
 		for epb_file in /sys/devices/system/cpu/cpu*/power/energy_perf_bias; do
 			[ -f "$epb_file" ] || continue
-			echo 0 >"$epb_file" 2>/dev/null || true
+			echo 4 >"$epb_file" 2>/dev/null || true
 		done
 	fi
 

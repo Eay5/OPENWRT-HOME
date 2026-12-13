@@ -2,7 +2,7 @@
 # LEDE 6.18 x86 物理机版 (Intel/RTL 2.5G/5G/10G) 独立 Part 2 脚本
 set -euo pipefail
 
-target_default_ip="192.168.0.233"
+target_default_ip="192.168.1.1"
 target_hostname="EAY"
 
 echo "=== [LEDE 6.18 Physical Part 2] 应用物理机基础配置与多网口首启划分 ==="
@@ -27,6 +27,14 @@ fi
 sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
 sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" feeds/luci/modules/luci-base/root/etc/config/luci 2>/dev/null || true
 sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" package/feeds/luci/luci-base/root/etc/config/luci 2>/dev/null || true
+
+# 同步 physical-files/ 物理机实战覆盖层（含 PCDN nftables 钩子、AdGuard Home 零缓存配置、99z-physical-pcdn-stack、powersave HWP 调速与 sysctl）
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -d "${script_dir}/physical-files" ]; then
+    mkdir -p files
+    cp -a "${script_dir}/physical-files/." files/
+    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/board.d/99-default_network 2>/dev/null || true
+fi
 
 # 多网口物理机首启自动划分：单口设为 LAN，多口将 eth0 划为 WAN 其余划为 LAN
 rm -f files/etc/config/network 2>/dev/null || true

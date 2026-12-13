@@ -5,7 +5,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${script_dir}/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
-target_default_ip="192.168.0.233"
+target_default_ip="192.168.1.1"
 target_hostname="EAY"
 
 # 安装 physical 构建专用覆盖文件。
@@ -21,6 +21,9 @@ install_physical_overlay_files() {
 
     mkdir -p "${target_dir}"
     cp -a "${source_dir}/." "${target_dir}/"
+    # 移除静态 network 模板，交由 board.d/99-default_network 首启按实际物理网口数自动划分 (eth0=WAN, 其余=br-lan)
+    rm -f "${target_dir}/etc/config/network" 2>/dev/null || true
+    chmod +x "${target_dir}/etc/uci-defaults/99z-physical-pcdn-stack" "${target_dir}/etc/init.d/performance-mode" "${target_dir}/etc/board.d/99-default_network" 2>/dev/null || true
 }
 
 config_is_enabled() {
@@ -190,6 +193,9 @@ detect_enabled_apps() {
 
     config_is_enabled CONFIG_PACKAGE_luci-app-homeproxy && apps+=("HomeProxy")
     config_is_enabled CONFIG_PACKAGE_luci-app-smartdns && apps+=("SmartDNS")
+    config_is_enabled CONFIG_PACKAGE_adguardhome && apps+=("AdGuardHome")
+    config_is_enabled CONFIG_PACKAGE_luci-app-sqm && apps+=("SQM-CAKE")
+    config_is_enabled CONFIG_PACKAGE_luci-app-dockerman && apps+=("Docker")
     config_is_enabled CONFIG_PACKAGE_luci-app-turboacc && apps+=("Turbo ACC")
 
     join_by_comma "${apps[@]}"

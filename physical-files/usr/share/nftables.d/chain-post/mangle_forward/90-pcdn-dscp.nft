@@ -1,0 +1,5 @@
+# PCDN 双栈转发流量降级为 CS1 (Bulk 最低优先级)，配合 CAKE diffserv4 彻底消除上行缓冲膨胀
+# 设备 1: 192.168.1.137 (2c:c4:4f:a0:e7:9f) | 设备 2: 192.168.1.249 (2c:c4:4f:a1:3d:f6)
+ether saddr { 2c:c4:4f:a0:e7:9f, 2c:c4:4f:a1:3d:f6 } ip dscp set cs1 counter comment "PCDN IPv4 upload -> CS1"
+ether saddr { 2c:c4:4f:a0:e7:9f, 2c:c4:4f:a1:3d:f6 } ip6 dscp set cs1 counter comment "PCDN IPv6 upload -> CS1"
+ip saddr { 192.168.1.137, 192.168.1.249 } ip dscp set cs1 counter comment "PCDN IPv4 IP fallback -> CS1"

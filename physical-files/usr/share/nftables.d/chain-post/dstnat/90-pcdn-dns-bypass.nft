@@ -1,0 +1,5 @@
+# PCDN 双栈 DNS 旁路直连：绕过 AdGuard Home 与 SmartDNS，防止广告规则误杀调度域名或测速改写影响业务
+# 注意：在 table inet fw4 中必须显式指定 dnat ip to / dnat ip6 to 协议族
+iifname "br-lan" ip saddr 192.168.1.137 meta l4proto { tcp, udp } th dport 53 counter dnat ip to 119.29.29.29:53 comment "PCDN-1 IPv4 DNS -> DNSPod"
+iifname "br-lan" ip saddr 192.168.1.249 meta l4proto { tcp, udp } th dport 53 counter dnat ip to 180.184.1.1:53 comment "PCDN-2 IPv4 DNS -> ByteDance"
+iifname "br-lan" ether saddr { 2c:c4:4f:a0:e7:9f, 2c:c4:4f:a1:3d:f6 } ip6 saddr != fe80::/10 meta l4proto { tcp, udp } th dport 53 counter dnat ip6 to [2400:3200::1]:53 comment "PCDN IPv6 DNS -> AliDNS IPv6"
