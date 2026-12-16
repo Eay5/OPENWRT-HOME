@@ -55,7 +55,7 @@ collect_report() {
 	[ -z "$smartdns_port" ] && smartdns_port="6053"
 
 	echo "======================================================================"
-	echo "📊 OpenWrt 全链路运行性能、网络栈与全插件日志诊断报告 v2.0 (AI 深度优化专用)"
+	echo "📊 OpenWrt 全链路运行性能、网络栈与全插件日志诊断报告 v2.1 (AI 深度优化专用)"
 	echo "======================================================================"
 	echo "采集时间 : ${now_str}"
 	echo "主机名称 : ${host_name}"
@@ -74,9 +74,9 @@ collect_report() {
 	echo "======================================================================"
 	echo "[0] 自动健康体检与异常红灯速览 (优化决策核心依据)"
 	echo "======================================================================"
-	# 0.1 softnet_stat 丢包 / 预算不足检查
-	sn_drop="$(awk '{s+=strtonum("0x"$2)} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
-	sn_sqz="$(awk '{s+=strtonum("0x"$3)} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
+	# 0.1 softnet_stat 丢包 / 预算不足检查 (兼容 BusyBox awk，不依赖 gawk strtonum)
+	sn_drop="$(awk '{s+=("0x"$2)+0} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
+	sn_sqz="$(awk '{s+=("0x"$3)+0} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
 	if [ "${sn_drop:-0}" -gt 0 ] || [ "${sn_sqz:-0}" -gt 100 ]; then
 		echo "⚠️ [软中断瓶颈] softnet_stat dropped=${sn_drop}, time_squeeze=${sn_sqz} (建议增大 netdev_budget / 检查多队列绑定)"
 	else
@@ -98,10 +98,11 @@ collect_report() {
 			q_cur="$(ethtool -l "$dev" 2>/dev/null | awk '/Current hardware settings:/,0 {if ($1=="Combined:") print $2}' | head -n1)"
 			rx_cur="$(ethtool -g "$dev" 2>/dev/null | awk '/Current hardware settings:/,0 {if ($1=="RX:") print $2}' | head -n1)"
 			spd="$(cat "$iface/speed" 2>/dev/null || echo '?')"
+			case "$spd" in -1|""|"?") spd_txt="VirtIO/Virtual" ;; *) spd_txt="${spd}Mbps" ;; esac
 			if [ -n "$rx_cur" ] && [ "$rx_cur" -lt 512 ]; then
-				echo "⚠️ [网卡缓冲偏低] ${dev} (${spd}Mbps) Combined=${q_cur:-1}, RX_Ring=${rx_cur} (建议宿主机/驱动调至 1024+)"
+				echo "⚠️ [网卡缓冲偏低] ${dev} (${spd_txt}) Combined=${q_cur:-1}, RX_Ring=${rx_cur} (建议宿主机/驱动调至 1024+)"
 			else
-				echo "✅ [网卡队列健康] ${dev} (${spd}Mbps) Combined=${q_cur:-N/A}, RX_Ring=${rx_cur:-N/A}"
+				echo "✅ [网卡队列健康] ${dev} (${spd_txt}) Combined=${q_cur:-N/A}, RX_Ring=${rx_cur:-N/A}"
 			fi
 		done
 	fi
@@ -233,7 +234,8 @@ collect_report() {
 		[ -d "$iface" ] || continue
 		dev="${iface##*/}"
 		spd="$(cat "$iface/speed" 2>/dev/null || echo 'N/A')"
-		echo ">> 接口: ${dev} (state=$(cat "$iface/operstate" 2>/dev/null), speed=${spd}Mbps, mtu=$(cat "$iface/mtu" 2>/dev/null), txq=$(cat "$iface/tx_queue_len" 2>/dev/null))"
+		case "$spd" in -1|""|"N/A") spd_txt="Virtual" ;; *) spd_txt="${spd}Mbps" ;; esac
+		echo ">> 接口: ${dev} (state=$(cat "$iface/operstate" 2>/dev/null), speed=${spd_txt}, mtu=$(cat "$iface/mtu" 2>/dev/null), txq=$(cat "$iface/tx_queue_len" 2>/dev/null))"
 		ip -d link show dev "$dev" 2>/dev/null | grep -E 'gso_max_size|gro_max_size|qdisc' || true
 		[ -f "$iface/napi_defer_hard_irqs" ] && echo "   napi_defer_hard_irqs=$(cat "$iface/napi_defer_hard_irqs" 2>/dev/null) gro_flush_timeout=$(cat "$iface/gro_flush_timeout" 2>/dev/null)"
 		if command -v ethtool >/dev/null 2>&1; then
@@ -258,7 +260,7 @@ collect_report() {
 	echo "--- /proc/softirqs (重点关注 NET_RX / NET_TX 各核均衡度) ---"
 	grep -E 'CPU|NET_RX|NET_TX|TIMER|SCHED|RCU' /proc/softirqs 2>/dev/null || true
 	echo "--- /proc/net/softnet_stat (dropped 丢包 / time_squeeze 预算不足) ---"
-	awk '{printf "CPU%-2d: total=%-12d dropped=%-8d time_squeeze=%-8d rps_ipi=%-8d\n", NR-1, strtonum("0x"$1), strtonum("0x"$2), strtonum("0x"$3), strtonum("0x"$10)}' /proc/net/softnet_stat 2>/dev/null || cat /proc/net/softnet_stat 2>/dev/null
+	awk '{printf "CPU%-2d: total=%-12d dropped=%-8d time_squeeze=%-8d rps_ipi=%-8d\n", NR-1, ("0x"$1)+0, ("0x"$2)+0, ("0x"$3)+0, ("0x"$10)+0}' /proc/net/softnet_stat 2>/dev/null || cat /proc/net/softnet_stat 2>/dev/null
 	echo "--- 硬件中断分布 (/proc/interrupts 网卡与存储控制器相关) ---"
 	grep -iE 'CPU|eth|enp|ens|igb|igc|ixgbe|r81|virtio|vmx|pci|nvme|ahci' /proc/interrupts 2>/dev/null || true
 	echo "--- 各网口 RPS / XPS 掩码与流表容量 ---"
@@ -520,6 +522,8 @@ collect_report() {
 	fi
 
 	if [ -r /proc/net/nf_conntrack ]; then
+		lease_src="/dev/null"
+		[ -r /tmp/dhcp.leases ] && lease_src="/tmp/dhcp.leases"
 		echo "--- 局域网设备活跃连接数 Top 15 (TCP / UDP 拆分) ---"
 		awk '
 			NR==FNR { if ($3 != "" && $4 != "") host[$3]=$4; next }
@@ -540,7 +544,7 @@ collect_report() {
 					printf "%7d | TCP:%-6d | UDP:%-6d | %-18s | %s\n", tot[ip], tcp[ip]+0, udp[ip]+0, ip, h
 				}
 			}
-		' /tmp/dhcp.leases /proc/net/nf_conntrack 2>/dev/null | sort -rn | head -n 15
+		' "$lease_src" /proc/net/nf_conntrack 2>/dev/null | sort -rn | head -n 15
 
 		echo "--- 外网活跃连接目标协议/端口 Top 10 ---"
 		awk '
