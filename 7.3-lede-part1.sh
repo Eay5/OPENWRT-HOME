@@ -107,6 +107,16 @@ if os.path.isfile(gen_client):
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
 
+client_js = os.path.join(hp_dir, "htdocs/luci-static/resources/view/homeproxy/client.js")
+if os.path.isfile(client_js):
+    with open(client_js, "r", encoding="utf-8") as f:
+        content = f.read()
+    new_content = re.sub(r"hosts\s*=\s*data\[2\]\?\.hosts", "hosts = data[2]", content)
+    new_content = re.sub(r"hosts\s*=\s*data\[2\]\.hosts", "hosts = data[2]", new_content)
+    if new_content != content:
+        with open(client_js, "w", encoding="utf-8") as f:
+            f.write(new_content)
+
 def_config = os.path.join(hp_dir, "root/etc/config/homeproxy")
 if os.path.isfile(def_config):
     with open(def_config, "r", encoding="utf-8") as f:

@@ -154,11 +154,23 @@ if os.path.isfile(client_js):
 \t\to.value('https://doh.opendns.com/dns-query', _('OpenDNS DoH (doh.opendns.com)'));
 \t\to.value('https://familyshield.opendns.com/dns-query', _('OpenDNS FamilyShield DoH (familyshield)'));"""
 
+    changed = False
     if "https://1.1.1.1/dns-query" not in content and target_opt in content:
         content = content.replace(target_opt, doh_block, 1)
+        changed = True
+        print("Patched HomeProxy client.js (DoH options).")
+
+    # 修复 OpenWrt/ImmortalWrt 25.12 LuCI fwtool.addIPOption 需要 HostHints 实例 (data[2]) 而非 data[2]?.hosts 导致 hosts.getIPHints is not a function 报错
+    new_content = re.sub(r"hosts\s*=\s*data\[2\]\?\.hosts", "hosts = data[2]", content)
+    new_content = re.sub(r"hosts\s*=\s*data\[2\]\.hosts", "hosts = data[2]", new_content)
+    if new_content != content:
+        content = new_content
+        changed = True
+        print("Patched HomeProxy client.js (fix hosts.getIPHints TypeError on LuCI 25.12).")
+
+    if changed:
         with open(client_js, "w", encoding="utf-8") as f:
             f.write(content)
-        print("Patched HomeProxy client.js (DoH options).")
 
 # 3. 优化默认配置 (默认关闭 IPv6 旁路防泄露，默认使用免死锁纯 IP DoH https://8.8.8.8/dns-query 与 99-system-performance 保持完全一致)
 def_config = os.path.join(hp_dir, "root/etc/config/homeproxy")

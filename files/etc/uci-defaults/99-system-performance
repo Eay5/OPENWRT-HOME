@@ -312,6 +312,11 @@ if uci -q get homeproxy.config >/dev/null 2>&1; then
 	uci -q set homeproxy.config.routing_port='all'
 	uci -q set homeproxy.config.ipv6_support='0'
 	uci -q commit homeproxy
+	# 确保新版 OpenWrt/ImmortalWrt 多实例 dnsmasq 能加载 HomeProxy 写入的 /tmp/dnsmasq.d/dnsmasq-homeproxy.conf，防止 DNS 绕过 5333 泄露
+	mkdir -p /tmp/dnsmasq.d 2>/dev/null || true
+	if ! grep -q '^conf-dir=/tmp/dnsmasq.d$' /etc/dnsmasq.conf 2>/dev/null; then
+		echo 'conf-dir=/tmp/dnsmasq.d' >> /etc/dnsmasq.conf
+	fi
 fi
 
 if uci -q get homeproxy.routing >/dev/null 2>&1; then
