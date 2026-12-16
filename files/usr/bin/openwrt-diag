@@ -1,6 +1,7 @@
 #!/bin/sh
 # ==============================================================================
-# OpenWrt 全方位运行性能、网络栈、全插件日志与深度状态一键诊断采集器 (自动脱敏版)
+# OpenWrt 全方位运行性能、网络栈、全插件日志与深度状态一键诊断采集器 v2.0 (自动脱敏版)
+# 覆盖场景: 物理主路由 (6网口/双栈/CAKE/PCDN/AGH/Docker/IPTV) + Unraid 旁路由 (HomeProxy/Lucky/HONK)
 # 用法:
 #   1. LuCI 网页后台: 系统 -> 运行诊断与日志导出 -> 一键下载 / 一键复制
 #   2. SSH 终端命令行: openwrt-diag (自动生成报告并保存至 /tmp/openwrt-diag-latest.txt)
@@ -9,7 +10,6 @@
 OUT_FILE="/tmp/openwrt-diag-latest.txt"
 
 # 隐私数据脱敏过滤器：兼容 BusyBox POSIX sed (不使用 GNU 专属 I 标志)
-# 自动隐去宽带账号密码、节点服务器地址/UUID/密钥/订阅链接、Token，同时保留公共 DNS 诊断信息
 sanitize_output() {
 	sed -E \
 		-e 's/((password|passwd|PassWord|secret|token|uuid|private_key|public_key|preshared_key|short_id|auth_str|username)[[:space:]"'\'':=]+)[^"'\''[:space:],;}]+/\1***REDACTED***/g' \
@@ -22,7 +22,7 @@ sanitize_output() {
 
 print_file_tail() {
 	local file_path="$1"
-	local max_lines="${2:-150}"
+	local max_lines="${2:-120}"
 	if [ -f "$file_path" ] && [ -s "$file_path" ]; then
 		echo ">>> 文件: ${file_path} (大小: $(wc -c < "$file_path" 2>/dev/null) bytes, 截取最新 ${max_lines} 行)"
 		tail -n "$max_lines" "$file_path" 2>/dev/null | sanitize_output
@@ -31,21 +31,104 @@ print_file_tail() {
 }
 
 collect_report() {
-	local now_str host_name up_str eth_cnt wan_exist mode_str
+	local now_str host_name up_str eth_cnt wan_exist mode_str cpu_cnt
+	local ct_cur ct_max ct_pct sn_drop sn_sqz smartdns_port
 	now_str="$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || date)"
 	host_name="$(uci -q get system.@system[0].hostname 2>/dev/null || cat /proc/sys/kernel/hostname 2>/dev/null || echo OpenWrt)"
 	up_str="$(uptime 2>/dev/null || true)"
+	cpu_cnt="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)"
+
+	eth_cnt="$(ls /sys/class/net 2>/dev/null | grep -cE '^(eth|en|vi)[0-9]+' || echo 0)"
+	if uci -q get network.wan >/dev/null 2>&1; then
+		wan_exist="yes"
+		mode_str="主路由模式 (Main Router)"
+	elif [ "${eth_cnt:-0}" -le 1 ]; then
+		wan_exist="no"
+		mode_str="单臂旁路由 / 独立应用主机模式 (Bypass Gateway / Appliance)"
+	else
+		wan_exist="no"
+		mode_str="多网口自定义模式"
+	fi
+
+	# 自动探测 SmartDNS 实际监听端口 (Physical=653, VM=6053)
+	smartdns_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 6053)"
+	[ -z "$smartdns_port" ] && smartdns_port="6053"
 
 	echo "======================================================================"
-	echo "📊 OpenWrt 全链路运行性能、网络栈与全插件日志诊断报告 (AI 深度优化专用)"
+	echo "📊 OpenWrt 全链路运行性能、网络栈与全插件日志诊断报告 v2.0 (AI 深度优化专用)"
 	echo "======================================================================"
 	echo "采集时间 : ${now_str}"
 	echo "主机名称 : ${host_name}"
+	echo "运行拓扑 : ${mode_str} (网口数=${eth_cnt}, CPU=${cpu_cnt}核)"
 	echo "运行时间 : ${up_str}"
 	echo "内核版本 : $(uname -a 2>/dev/null)"
 	if [ -f /etc/openwrt_release ]; then
 		echo "--- 固件发行版信息 ---"
 		cat /etc/openwrt_release 2>/dev/null
+	fi
+	echo ""
+
+	# ==========================================================================
+	# 0. AI 自动健康体检与红灯告警速览 (一眼定位性能/网络瓶颈)
+	# ==========================================================================
+	echo "======================================================================"
+	echo "[0] 自动健康体检与异常红灯速览 (优化决策核心依据)"
+	echo "======================================================================"
+	# 0.1 softnet_stat 丢包 / 预算不足检查
+	sn_drop="$(awk '{s+=strtonum("0x"$2)} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
+	sn_sqz="$(awk '{s+=strtonum("0x"$3)} END{print s+0}' /proc/net/softnet_stat 2>/dev/null || echo 0)"
+	if [ "${sn_drop:-0}" -gt 0 ] || [ "${sn_sqz:-0}" -gt 100 ]; then
+		echo "⚠️ [软中断瓶颈] softnet_stat dropped=${sn_drop}, time_squeeze=${sn_sqz} (建议增大 netdev_budget / 检查多队列绑定)"
+	else
+		echo "✅ [软中断健康] softnet_stat dropped=${sn_drop}, time_squeeze=${sn_sqz}"
+	fi
+
+	# 0.2 Conntrack 水位与 UDP 超时检查
+	ct_cur="$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)"
+	ct_max="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 1)"
+	ct_pct="$(awk -v c="$ct_cur" -v m="$ct_max" 'BEGIN{if(m>0) printf "%.1f", c*100/m; else print 0}')"
+	echo "✅ [Conntrack] ${ct_cur} / ${ct_max} (${ct_pct}%), udp_timeout=$(sysctl -n net.netfilter.nf_conntrack_udp_timeout 2>/dev/null)/$(sysctl -n net.netfilter.nf_conntrack_udp_timeout_stream 2>/dev/null)s"
+
+	# 0.3 网卡队列数与 RX Ring 检查
+	if command -v ethtool >/dev/null 2>&1; then
+		for iface in /sys/class/net/eth*; do
+			[ -d "$iface" ] || continue
+			dev="${iface##*/}"
+			[ "$(cat "$iface/operstate" 2>/dev/null)" = "up" ] || continue
+			q_cur="$(ethtool -l "$dev" 2>/dev/null | awk '/Current hardware settings:/,0 {if ($1=="Combined:") print $2}' | head -n1)"
+			rx_cur="$(ethtool -g "$dev" 2>/dev/null | awk '/Current hardware settings:/,0 {if ($1=="RX:") print $2}' | head -n1)"
+			spd="$(cat "$iface/speed" 2>/dev/null || echo '?')"
+			if [ -n "$rx_cur" ] && [ "$rx_cur" -lt 512 ]; then
+				echo "⚠️ [网卡缓冲偏低] ${dev} (${spd}Mbps) Combined=${q_cur:-1}, RX_Ring=${rx_cur} (建议宿主机/驱动调至 1024+)"
+			else
+				echo "✅ [网卡队列健康] ${dev} (${spd}Mbps) Combined=${q_cur:-N/A}, RX_Ring=${rx_cur:-N/A}"
+			fi
+		done
+	fi
+
+	# 0.4 HomeProxy 运行时 dnsmasq 分流防泄露检查
+	if [ -n "$(pidof sing-box 2>/dev/null)" ] && [ -n "$(pidof dnsmasq 2>/dev/null)" ]; then
+		if logread 2>/dev/null | grep 'dnsmasq\[' | grep -q '127\.0\.0\.1#5333'; then
+			echo "✅ [DNS 分流链路] dnsmasq 已正确接管转发至 HomeProxy (127.0.0.1#5333)"
+		else
+			echo "🔴 [DNS 绕过告警] sing-box 运行中，但 dnsmasq 日志未见 127.0.0.1#5333！请检查 dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'"
+		fi
+	fi
+
+	# 0.5 主路由专属检查 (CAKE / Fullcone / IPv6 / AGH / irqbalance)
+	if [ "$wan_exist" = "yes" ]; then
+		if tc qdisc show 2>/dev/null | grep -q 'cake'; then
+			cake_line="$(tc qdisc show 2>/dev/null | grep 'cake' | head -n1)"
+			echo "✅ [SQM CAKE] 已启用: ${cake_line}"
+		else
+			echo "⚠️ [SQM CAKE] 未检测到活跃 CAKE 队列"
+		fi
+		if nft list ruleset 2>/dev/null | grep -qi 'fullcone'; then
+			echo "✅ [Fullcone NAT] fw4 IPv4 Fullcone 已生效"
+		else
+			echo "⚠️ [Fullcone NAT] 未检测到 Fullcone 规则"
+		fi
+		[ -n "$(pidof irqbalance 2>/dev/null)" ] && echo "✅ [IRQ 均衡] irqbalance 运行中" || echo "⚠️ [IRQ 均衡] irqbalance 未运行 (多网口物理机建议开启)"
 	fi
 	echo ""
 
@@ -56,7 +139,7 @@ collect_report() {
 	echo "[1] CPU 调度、频率、深睡眠 (C-States) 与硬件温度状态"
 	echo "======================================================================"
 	grep -m1 'model name' /proc/cpuinfo 2>/dev/null || true
-	echo "CPU 核心数 : $(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null)"
+	echo "CPU 核心数 : ${cpu_cnt}"
 	echo "当前调速器 : $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo 'N/A (Host/VM Managed)')"
 	echo "当前 EPP   : $(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo 'N/A')"
 	echo "当前频率kHz: $(cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | tr '\n' ' ' || echo 'N/A')"
@@ -72,51 +155,51 @@ collect_report() {
 	if command -v sensors >/dev/null 2>&1; then
 		echo "--- 硬件传感器温度 ---"
 		sensors 2>/dev/null | head -n 35 || true
-	elif ls /sys/class/thermal/thermal_zone*/temp >/dev/null 2>&1; then
-		echo -n "Thermal Zones (mC): "
-		cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | tr '\n' ' '
-		echo ""
+	elif ls /sys/class/hwmon/hwmon*/temp1_input >/dev/null 2>&1; then
+		echo "--- Hwmon 硬件温度 ---"
+		for hw in /sys/class/hwmon/hwmon*; do
+			[ -f "$hw/temp1_input" ] || continue
+			printf "%-16s: %.1f °C\n" "$(cat "$hw/name" 2>/dev/null)" "$(awk '{printf "%.1f", $1/1000}' "$hw/temp1_input" 2>/dev/null)"
+		done
 	fi
 	echo ""
 
 	# ==========================================================================
-	# 2. 内存、Slab 缓存、文件句柄、进程 Top 排行与分区挂载 (noatime)
+	# 2. 内存、Slab 缓存、文件句柄、用户态 Top 进程排行与磁盘挂载
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[2] 内存分配、文件句柄、高占用进程排行与磁盘挂载状态"
+	echo "[2] 内存分配、文件句柄、高内存用户态进程 Top 20 与磁盘挂载状态"
 	echo "======================================================================"
 	free -m 2>/dev/null || true
 	echo "--- /proc/meminfo 关键指标 ---"
 	grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapTotal|SwapFree|Dirty|Writeback|Slab|SReclaimable|SUnreclaim):' /proc/meminfo 2>/dev/null || true
 	echo "全局文件句柄 (已分配/未使用/上限): $(cat /proc/sys/fs/file-nr 2>/dev/null)"
 	echo "--- 挂载参数 (检查 noatime) 与磁盘空间 ---"
-	mount 2>/dev/null | grep -E ' on / | on /overlay | on /tmp |bpf' || true
+	mount 2>/dev/null | grep -E ' on / | on /overlay | on /tmp | on /var |bpf' || true
 	df -hT 2>/dev/null || df -h 2>/dev/null || true
-	echo "--- 当前系统进程 CPU/内存占用快照 ---"
-	ps w 2>/dev/null | head -n 45 | sanitize_output || ps 2>/dev/null | head -n 45 | sanitize_output || true
+	echo "--- 用户态进程按真实物理内存 (VmRSS) Top 20 ---"
+	for p in /proc/[0-9]*; do
+		[ -r "$p/status" ] || continue
+		rss_kb="$(awk '/^VmRSS:/ {print $2}' "$p/status" 2>/dev/null)"
+		[ -n "$rss_kb" ] && [ "$rss_kb" -gt 0 ] 2>/dev/null || continue
+		pname="$(awk '/^Name:/ {print $2}' "$p/status" 2>/dev/null)"
+		thr="$(awk '/^Threads:/ {print $2}' "$p/status" 2>/dev/null)"
+		printf "%8d kB | PID=%-6s | Thr=%-3s | %s\n" "$rss_kb" "${p##*/}" "${thr:-1}" "$pname"
+	done | sort -rn | head -n 20
 	echo ""
 
 	# ==========================================================================
-	# 3. 主路由 / 旁路由拓扑模式识别、路由表 (initcwnd) 与防火墙加速状态
+	# 3. 主路由 / 旁路由拓扑、双栈 IPv4/IPv6 地址、路由窗口与防火墙状态
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[3] 网络拓扑模式 (主路由 vs 旁路由)、路由窗口与防火墙状态"
+	echo "[3] 网络拓扑、双栈 IPv4/IPv6、路由窗口 (initcwnd) 与防火墙状态"
 	echo "======================================================================"
-	eth_cnt="$(ls /sys/class/net 2>/dev/null | grep -cE '^(eth|en|vi)[0-9]+' || echo 0)"
-	if uci -q get network.wan >/dev/null 2>&1; then
-		wan_exist="yes"
-		mode_str="主路由模式 (Main Router)"
-	elif [ "${eth_cnt:-0}" -le 1 ]; then
-		wan_exist="no"
-		mode_str="单臂旁路由 / 独立应用主机模式 (Bypass Gateway / Appliance)"
-	else
-		wan_exist="no"
-		mode_str="多网口自定义模式"
-	fi
 	echo "检测运行拓扑 : ${mode_str} (物理/虚拟网口数=${eth_cnt}, network.wan=${wan_exist})"
 	echo "Packet Steering: $(uci -q get network.globals.packet_steering 2>/dev/null || echo '未设置')"
 	echo "LAN DHCP ignore: $(uci -q get dhcp.lan.ignore 2>/dev/null || echo '0 (已开启DHCP)')"
-	echo "FW4 Flow Offload: $(uci -q get firewall.@defaults[0].flow_offloading 2>/dev/null || echo '0')"
+	echo "FW4 Flow Offload: sw=$(uci -q get firewall.@defaults[0].flow_offloading 2>/dev/null || echo '0') hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null || echo '0') fullcone=$(uci -q get firewall.@defaults[0].fullcone 2>/dev/null || echo '0')"
+	echo "--- 接口双栈 IP 地址汇总 (ip -br addr) ---"
+	ip -br addr 2>/dev/null || true
 	echo "--- 防火墙各区域 (Zone) NAT Masq 与 MTU Fix 状态 ---"
 	z_i=0
 	while uci -q get firewall.@zone[$z_i] >/dev/null 2>&1; do
@@ -125,6 +208,11 @@ collect_report() {
 	done
 	echo "--- IPv4 路由表 (检查 initcwnd / initrwnd 32 是否生效) ---"
 	ip -4 route show 2>/dev/null || true
+	if ip -6 route show default 2>/dev/null | grep -q '.'; then
+		echo "--- IPv6 默认路由与 LAN 前缀 ---"
+		ip -6 route show default 2>/dev/null || true
+		ip -6 route show dev br-lan 2>/dev/null | head -n 6 || true
+	fi
 	echo "--- IPv4 策略路由规则 (ip rule show) ---"
 	ip -4 rule show 2>/dev/null || true
 	for rtab in 100 101 200 2022; do
@@ -134,25 +222,27 @@ collect_report() {
 	echo ""
 
 	# ==========================================================================
-	# 4. 网卡硬件吞吐、丢包计数、队列长度、GSO/GRO 与 NAPI 状态
+	# 4. 网卡硬件吞吐、丢包计数、速率、多队列 (Channel)、Ring 与卸载参数
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[4] 网络接口吞吐、硬件丢包计数 (/proc/net/dev) 与卸载参数"
+	echo "[4] 网络接口吞吐、硬件丢包计数 (/proc/net/dev)、速率、多队列与卸载参数"
 	echo "======================================================================"
 	cat /proc/net/dev 2>/dev/null || true
-	echo "--- 各接口队列长度、BIG TCP (gro/gso_max_size)、NAPI 与 EEE 状态 ---"
+	echo "--- 各接口速率、队列数 (Channel)、Ring 缓冲、NAPI 与卸载状态 ---"
 	for iface in /sys/class/net/*; do
 		[ -d "$iface" ] || continue
 		dev="${iface##*/}"
-		echo ">> 接口: ${dev} (operstate=$(cat "$iface/operstate" 2>/dev/null), mtu=$(cat "$iface/mtu" 2>/dev/null), txq=$(cat "$iface/tx_queue_len" 2>/dev/null))"
+		spd="$(cat "$iface/speed" 2>/dev/null || echo 'N/A')"
+		echo ">> 接口: ${dev} (state=$(cat "$iface/operstate" 2>/dev/null), speed=${spd}Mbps, mtu=$(cat "$iface/mtu" 2>/dev/null), txq=$(cat "$iface/tx_queue_len" 2>/dev/null))"
 		ip -d link show dev "$dev" 2>/dev/null | grep -E 'gso_max_size|gro_max_size|qdisc' || true
 		[ -f "$iface/napi_defer_hard_irqs" ] && echo "   napi_defer_hard_irqs=$(cat "$iface/napi_defer_hard_irqs" 2>/dev/null) gro_flush_timeout=$(cat "$iface/gro_flush_timeout" 2>/dev/null)"
 		if command -v ethtool >/dev/null 2>&1; then
 			case "$dev" in
-				lo|br-*|tun*|singtun*|dae*|ppp*|pppoe*|wg*|veth*) ;;
+				lo|br-*|tun*|singtun*|dae*|ppp*|pppoe*|wg*|veth*|docker*|ifb*) ;;
 				*)
+					ethtool -l "$dev" 2>/dev/null | awk '/Current hardware settings:/,0' | sed 's/^/   /' || true
+					ethtool -g "$dev" 2>/dev/null | awk '/Current hardware settings:/,0' | sed 's/^/   /' || true
 					ethtool -k "$dev" 2>/dev/null | grep -E 'tcp-segmentation-offload|generic-segmentation-offload|generic-receive-offload|rx-udp-gro-forwarding|scatter-gather' | sed 's/^/   /' || true
-					ethtool -g "$dev" 2>/dev/null | tail -n 6 | sed 's/^/   /' || true
 					;;
 			esac
 		fi
@@ -167,8 +257,8 @@ collect_report() {
 	echo "======================================================================"
 	echo "--- /proc/softirqs (重点关注 NET_RX / NET_TX 各核均衡度) ---"
 	grep -E 'CPU|NET_RX|NET_TX|TIMER|SCHED|RCU' /proc/softirqs 2>/dev/null || true
-	echo "--- /proc/net/softnet_stat (第1列:处理包数 第2列:dropped丢包 第3列:time_squeeze预算不足次数) ---"
-	awk '{printf "CPU%-2d: total=%-12d dropped=%-8d time_squeeze=%-8d rps_ipi=%-8d\n", NR-1, "0x"$1, "0x"$2, "0x"$3, "0x"$10}' /proc/net/softnet_stat 2>/dev/null || cat /proc/net/softnet_stat 2>/dev/null
+	echo "--- /proc/net/softnet_stat (dropped 丢包 / time_squeeze 预算不足) ---"
+	awk '{printf "CPU%-2d: total=%-12d dropped=%-8d time_squeeze=%-8d rps_ipi=%-8d\n", NR-1, strtonum("0x"$1), strtonum("0x"$2), strtonum("0x"$3), strtonum("0x"$10)}' /proc/net/softnet_stat 2>/dev/null || cat /proc/net/softnet_stat 2>/dev/null
 	echo "--- 硬件中断分布 (/proc/interrupts 网卡与存储控制器相关) ---"
 	grep -iE 'CPU|eth|enp|ens|igb|igc|ixgbe|r81|virtio|vmx|pci|nvme|ahci' /proc/interrupts 2>/dev/null || true
 	echo "--- 各网口 RPS / XPS 掩码与流表容量 ---"
@@ -179,18 +269,25 @@ collect_report() {
 	echo ""
 
 	# ==========================================================================
-	# 6. TCP/UDP 协议栈、BBR、Conntrack 连接跟踪与异常丢包统计
+	# 6. TCP/UDP 协议栈、BBR、缓冲参数、Conntrack 连接表与 SQM CAKE 实时统计
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[6] TCP/UDP 协议栈计数器、BBR 与 Conntrack 连接表压力"
+	echo "[6] TCP/UDP 协议栈参数、Conntrack 压力与 SQM CAKE 队列统计"
 	echo "======================================================================"
 	echo "TCP 拥塞算法 : $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null) (qdisc=$(sysctl -n net.core.default_qdisc 2>/dev/null))"
-	echo "TCP ECN/DSACK: tcp_ecn=$(sysctl -n net.ipv4.tcp_ecn 2>/dev/null) tcp_dsack=$(sysctl -n net.ipv4.tcp_dsack 2>/dev/null) tcp_fastopen=$(sysctl -n net.ipv4.tcp_fastopen 2>/dev/null)"
-	echo "UDP GRO 转发 : $(sysctl -n net.ipv4.udp_gro_forwarding 2>/dev/null)"
-	echo "Conntrack 表 : 当前连接数=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo N/A) / 最大上限=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo N/A) (哈希桶=$(cat /proc/sys/net/netfilter/nf_conntrack_buckets 2>/dev/null || echo N/A))"
+	echo "TCP 关键参数 : ecn=$(sysctl -n net.ipv4.tcp_ecn 2>/dev/null) dsack=$(sysctl -n net.ipv4.tcp_dsack 2>/dev/null) fastopen=$(sysctl -n net.ipv4.tcp_fastopen 2>/dev/null) slow_start_after_idle=$(sysctl -n net.ipv4.tcp_slow_start_after_idle 2>/dev/null) mtu_probing=$(sysctl -n net.ipv4.tcp_mtu_probing 2>/dev/null)"
+	echo "网络缓冲参数 : rmem_max=$(sysctl -n net.core.rmem_max 2>/dev/null) wmem_max=$(sysctl -n net.core.wmem_max 2>/dev/null) netdev_max_backlog=$(sysctl -n net.core.netdev_max_backlog 2>/dev/null) netdev_budget=$(sysctl -n net.core.netdev_budget 2>/dev/null)"
+	echo "Conntrack 表 : 当前=${ct_cur} / 上限=${ct_max} (${ct_pct}%, 哈希桶=$(cat /proc/sys/net/netfilter/nf_conntrack_buckets 2>/dev/null || echo N/A))"
+	echo "Conntrack超时: udp=$(sysctl -n net.netfilter.nf_conntrack_udp_timeout 2>/dev/null)s udp_stream=$(sysctl -n net.netfilter.nf_conntrack_udp_timeout_stream 2>/dev/null)s tcp_est=$(sysctl -n net.netfilter.nf_conntrack_tcp_timeout_established 2>/dev/null)s"
 	if [ -f /proc/net/stat/nf_conntrack ]; then
 		echo "--- Conntrack 内核统计 (检查 insert_failed / drop / early_drop 是否为 0) ---"
-		head -n 8 /proc/net/stat/nf_conntrack 2>/dev/null || true
+		head -n 9 /proc/net/stat/nf_conntrack 2>/dev/null || true
+	fi
+	if command -v tc >/dev/null 2>&1 && tc qdisc show 2>/dev/null | grep -q 'cake'; then
+		echo "--- SQM CAKE 实时分流、延迟与丢包统计 (tc -s qdisc) ---"
+		for qdev in pppoe-wan eth0 eth1; do
+			tc -s qdisc show dev "$qdev" 2>/dev/null | grep -q 'cake' && tc -s qdisc show dev "$qdev" 2>/dev/null
+		done
 	fi
 	echo "--- Socket 汇总 (/proc/net/sockstat) ---"
 	cat /proc/net/sockstat 2>/dev/null || true
@@ -207,9 +304,9 @@ collect_report() {
 	# 7. 核心守护进程健康度、端口监听与实时 DNS 解析基准测试
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[7] 核心守护进程状态 (OOM 保护/优先级/内存)、监听端口与实时 DNS 测速"
+	echo "[7] 核心守护进程状态 (OOM/内存/线程)、监听端口与实时 DNS 测速"
 	echo "======================================================================"
-	for proc in dnsmasq smartdns sing-box honk honk-core lucky miniupnpd uhttpd irqbalance; do
+	for proc in dnsmasq odhcpd AdGuardHome smartdns sing-box honk honk-core lucky miniupnpd uhttpd irqbalance dockerd udpxy igmpproxy; do
 		pids="$(pidof "$proc" 2>/dev/null || true)"
 		if [ -n "$pids" ]; then
 			for pid in $pids; do
@@ -225,49 +322,63 @@ collect_report() {
 	done
 
 	echo "--- 当前系统监听端口明细 (netstat / ss) ---"
-	netstat -tulnp 2>/dev/null | head -n 45 || ss -tulnp 2>/dev/null | head -n 45 || true
+	netstat -tulnp 2>/dev/null | head -n 55 || ss -tulnp 2>/dev/null | head -n 55 || true
 
-	echo "--- 实时 DNS 解析耗时实测 (验证 SmartDNS 缓存命中与分流响应) ---"
+	echo "--- 实时 DNS 解析耗时实测 (Port 53 vs SmartDNS :${smartdns_port}) ---"
 	if command -v dig >/dev/null 2>&1; then
 		for dom in qq.com taobao.com baidu.com bilibili.com github.com google.com youtube.com; do
 			q53="$(dig @127.0.0.1 -p 53 +time=2 +tries=1 "$dom" A 2>/dev/null | grep -E 'Query time:|status:' | tr '\n' ' ' || echo 'timeout')"
-			q6053="$(dig @127.0.0.1 -p 6053 +time=2 +tries=1 "$dom" A 2>/dev/null | grep -E 'Query time:|status:' | tr '\n' ' ' || echo 'N/A')"
-			printf "Domain %-13s -> [Port 53]: %s | [Port 6053 SmartDNS]: %s\n" "$dom" "$q53" "$q6053"
+			qsd="$(dig @127.0.0.1 -p "$smartdns_port" +time=2 +tries=1 "$dom" A 2>/dev/null | grep -E 'Query time:|status:' | tr '\n' ' ' || echo 'N/A')"
+			printf "Domain %-13s -> [Port 53]: %s | [SmartDNS :%s]: %s\n" "$dom" "$q53" "$smartdns_port" "$qsd"
+		done
+	elif command -v nslookup >/dev/null 2>&1; then
+		for dom in qq.com baidu.com; do
+			echo ">> nslookup $dom @127.0.0.1:"
+			nslookup "$dom" 127.0.0.1 2>&1 | tail -n 3
 		done
 	fi
 	echo ""
 
 	# ==========================================================================
-	# 8. 【插件专项深度日志 1】Dnsmasq 与 SmartDNS 运行状态及完整日志
+	# 8. 【插件专项深度日志 1】Dnsmasq、AdGuard Home 与 SmartDNS
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[8] DNS 核心插件专项诊断 (Dnsmasq & SmartDNS 配置、缓存与日志)"
+	echo "[8] DNS 核心插件专项诊断 (Dnsmasq / AdGuard Home / SmartDNS)"
 	echo "======================================================================"
-	# 触发 Dnsmasq 向 syslog 导出实时缓存命中率与各上游转发成功/失败统计
 	if [ -n "$(pidof dnsmasq 2>/dev/null)" ]; then
 		kill -USR1 $(pidof dnsmasq) 2>/dev/null || true
 		sleep 1
 	fi
 	echo "--- /tmp/resolv.conf.d/resolv.conf.auto 内容 ---"
 	cat /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null || true
-	echo "--- Dnsmasq 转发扩展配置 (/tmp/dnsmasq.d / redirect-dns.conf) ---"
+	echo "--- Dnsmasq 转发扩展配置 (/tmp/dnsmasq.d / dnsmasq.conf.*) ---"
 	for dconf in /tmp/dnsmasq.d/* /tmp/dnsmasq.d/*/* /var/etc/dnsmasq.conf.*; do
 		[ -f "$dconf" ] && print_file_tail "$dconf" 60
 	done
-	echo "--- Dnsmasq 运行统计与最新日志 (含缓存命中率、queries forwarded/answered) ---"
-	logread 2>/dev/null | grep -i 'dnsmasq' | tail -n 100 | sanitize_output || true
+	echo "--- Dnsmasq 运行统计与最新日志 ---"
+	logread 2>/dev/null | grep -i 'dnsmasq' | tail -n 60 | sanitize_output || true
 	echo ""
+
+	if [ -n "$(pidof AdGuardHome 2>/dev/null)" ] || [ -f /etc/adguardhome/adguardhome.yaml ]; then
+		echo "--- AdGuard Home 运行目录与核心配置摘要 ---"
+		du -sh /var/adguardhome 2>/dev/null || true
+		grep -E 'bind_host|port:|upstream_dns|local_ptr_upstreams|cache_size|cache_enabled|ratelimit|refuse_any|interval:' /etc/adguardhome/adguardhome.yaml 2>/dev/null | head -n 30 || true
+		echo ""
+	fi
 
 	echo "--- SmartDNS 实际生成的运行配置与缓存状态 ---"
 	ls -lh /tmp/smartdns.cache 2>/dev/null || echo "未检测到 /tmp/smartdns.cache"
 	for sconf in /var/etc/smartdns/smartdns.conf /tmp/etc/smartdns/smartdns.conf /etc/smartdns/smartdns.conf; do
-		[ -f "$sconf" ] && print_file_tail "$sconf" 120
+		if [ -f "$sconf" ]; then
+			print_file_tail "$sconf" 100
+			break
+		fi
 	done
 	echo "--- SmartDNS 运行日志 ---"
 	for slog in /var/log/smartdns/smartdns.log /var/log/smartdns.log /tmp/smartdns.log /tmp/log/smartdns.log; do
-		[ -f "$slog" ] && print_file_tail "$slog" 150
+		[ -f "$slog" ] && print_file_tail "$slog" 100
 	done
-	logread 2>/dev/null | grep -i 'smartdns' | tail -n 100 | sanitize_output || true
+	logread 2>/dev/null | grep -i 'smartdns' | tail -n 60 | sanitize_output || true
 	echo ""
 
 	# ==========================================================================
@@ -275,7 +386,7 @@ collect_report() {
 	# ==========================================================================
 	if [ -d /etc/homeproxy ] || [ -d /var/run/homeproxy ] || uci -q show homeproxy.config >/dev/null 2>&1; then
 		echo "======================================================================"
-		echo "[9] HomeProxy & Sing-box 插件专项诊断 (配置、规则集、nftables 与完整日志)"
+		echo "[9] HomeProxy & Sing-box 插件专项诊断 (配置、规则集与日志)"
 		echo "======================================================================"
 		echo "--- HomeProxy UCI 配置 (已脱敏) ---"
 		uci -q show homeproxy.config 2>/dev/null | sanitize_output || true
@@ -283,20 +394,20 @@ collect_report() {
 		uci -q show homeproxy.subscription 2>/dev/null | sanitize_output || true
 		echo "--- Sing-box 规则库与资源文件检查 ---"
 		ls -lh /etc/homeproxy/ruleset/* /usr/share/sing-box/* 2>/dev/null || true
-		echo "--- HomeProxy 主控日志 (/var/run/homeproxy/homeproxy.log) ---"
+		echo "--- HomeProxy 主控日志 ---"
 		for hplog in /var/run/homeproxy/homeproxy.log /tmp/homeproxy.log /var/log/homeproxy.log; do
-			[ -f "$hplog" ] && print_file_tail "$hplog" 200
+			[ -f "$hplog" ] && print_file_tail "$hplog" 120
 		done
-		echo "--- Sing-box 核心运行日志 (/var/run/homeproxy/sing-box*.log) ---"
+		echo "--- Sing-box 核心运行日志 ---"
 		for sblog in /var/run/homeproxy/sing-box.log /var/run/homeproxy/sing-box-c.log /var/run/homeproxy/sing-box-s.log /tmp/sing-box.log; do
-			[ -f "$sblog" ] && print_file_tail "$sblog" 200
+			[ -f "$sblog" ] && print_file_tail "$sblog" 150
 		done
-		echo "--- Sing-box 实际生成的运行时 JSON 配置 (/var/run/homeproxy/sing-box-c.json 脱敏) ---"
 		if [ -f /var/run/homeproxy/sing-box-c.json ]; then
+			echo "--- Sing-box 运行时 JSON 配置 (已脱敏) ---"
 			print_file_tail /var/run/homeproxy/sing-box-c.json 180
 		fi
 		echo "--- System Log 中的 sing-box / homeproxy 记录 ---"
-		logread 2>/dev/null | grep -iE 'sing-box|homeproxy' | tail -n 120 | sanitize_output || true
+		logread 2>/dev/null | grep -iE 'sing-box|homeproxy' | tail -n 80 | sanitize_output || true
 		echo ""
 	fi
 
@@ -307,97 +418,98 @@ collect_report() {
 		echo "======================================================================"
 		echo "[10] HONK (eBPF) 插件专项诊断 (TC 钩子、BPF 挂载、Geo库与运行日志)"
 		echo "======================================================================"
-		echo "--- HONK eBPF 内核模块与 BTF 状态 ---"
 		ls -lh /sys/kernel/btf/vmlinux 2>/dev/null || echo "⚠️ /sys/kernel/btf/vmlinux 不存在！"
 		lsmod 2>/dev/null | grep -E 'cls_bpf|sch_ingress|veth|nft_queue|nfnetlink_queue' || true
-		echo "--- /sys/fs/bpf 挂载点与映射对象 ---"
 		ls -la /sys/fs/bpf /sys/fs/bpf/* 2>/dev/null || true
-		echo "--- TC qdisc 与 eBPF 钩子挂载状态 (验证网卡是否已挂载 clsact/bpf) ---"
 		tc qdisc show 2>/dev/null || true
 		for tdev in br-lan eth0 eth1 dae0 dae0peer pppoe-wan; do
 			[ -d "/sys/class/net/$tdev" ] || continue
-			echo ">> tc filter dev ${tdev} ingress/egress:"
 			tc filter show dev "$tdev" ingress 2>/dev/null || true
 			tc filter show dev "$tdev" egress 2>/dev/null || true
 		done
-		echo "--- V2Ray GeoIP / GeoSite 规则库文件状态 ---"
 		ls -lh /usr/share/v2ray/*.dat /etc/honk/*.dat 2>/dev/null || true
-		echo "--- HONK 配置文件 (/etc/honk/config.dae & system.dae 脱敏) ---"
 		[ -f /etc/honk/system.dae ] && print_file_tail /etc/honk/system.dae 80
 		[ -f /etc/honk/config.dae ] && print_file_tail /etc/honk/config.dae 120
-		echo "--- HONK 插件运行日志 ---"
-		for hklog in /var/log/honk/honk.log /var/log/honk.log /tmp/honk.log /var/run/honk/honk.log /tmp/log/honk.log /var/log/dae.log /tmp/dae.log; do
-			[ -f "$hklog" ] && print_file_tail "$hklog" 200
+		for hklog in /var/log/honk/honk.log /var/log/honk.log /tmp/honk.log /var/run/honk/honk.log /var/log/dae.log; do
+			[ -f "$hklog" ] && print_file_tail "$hklog" 150
 		done
-		logread 2>/dev/null | grep -iE 'honk|dae|doona|bpf' | tail -n 150 | sanitize_output || true
+		logread 2>/dev/null | grep -iE 'honk|dae|doona|bpf' | tail -n 100 | sanitize_output || true
 		echo ""
 	fi
 
 	# ==========================================================================
-	# 11. 【插件专项深度日志 4】Lucky (DDNS / 反向代理 / STUN 穿透) 与 UPnP 状态
+	# 11. 【插件专项深度日志 4】Lucky、UPnP、Docker 与 IPTV 状态
 	# ==========================================================================
-	if [ -d /etc/config/lucky.d ] || command -v lucky >/dev/null 2>&1 || uci -q show lucky >/dev/null 2>&1; then
+	if [ -d /etc/config/lucky.daji ] || [ -d /etc/config/lucky.d ] || command -v lucky >/dev/null 2>&1 || uci -q show lucky >/dev/null 2>&1; then
 		echo "======================================================================"
-		echo "[11] Lucky 大吉插件专项诊断 (配置、反向代理/STUN 端口与完整日志)"
+		echo "[11] Lucky 大吉插件专项诊断 (配置、反向代理/STUN 与日志)"
 		echo "======================================================================"
 		uci -q show lucky 2>/dev/null | sanitize_output || true
-		ls -la /etc/config/lucky.d/ 2>/dev/null || true
-		for lklog in /var/log/lucky.log /tmp/lucky.log /tmp/log/lucky.log /var/run/lucky/lucky.log /etc/config/lucky.d/*.log; do
-			[ -f "$lklog" ] && print_file_tail "$lklog" 200
+		ls -la /etc/config/lucky.daji/ /etc/config/lucky.d/ 2>/dev/null | head -n 30 || true
+		for lklog in /var/log/lucky.log /tmp/lucky.log /var/run/lucky/lucky.log; do
+			[ -f "$lklog" ] && print_file_tail "$lklog" 120
 		done
-		logread 2>/dev/null | grep -i 'lucky' | tail -n 150 | sanitize_output || true
+		logread 2>/dev/null | grep -i 'lucky' | tail -n 80 | sanitize_output || true
 		echo ""
 	fi
 
 	if [ -f /var/run/miniupnpd.leases ] || [ -n "$(pidof miniupnpd 2>/dev/null)" ]; then
 		echo "======================================================================"
-		echo "[12] MiniUPnPd 端口映射状态与日志"
+		echo "[12] MiniUPnPd 端口映射、Docker 容器与 IPTV 状态"
 		echo "======================================================================"
 		uci -q show upnpd 2>/dev/null || true
-		echo "--- 当前活跃 UPnP / NAT-PMP 映射表 (/var/run/miniupnpd.leases) ---"
+		echo "--- 当前活跃 UPnP 映射表 (/var/run/miniupnpd.leases) ---"
 		cat /var/run/miniupnpd.leases 2>/dev/null || true
-		logread 2>/dev/null | grep -i 'miniupnpd' | tail -n 60 | sanitize_output || true
+		if command -v docker >/dev/null 2>&1 && [ -n "$(pidof dockerd 2>/dev/null)" ]; then
+			echo "--- Docker 运行容器与镜像加速源 ---"
+			docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' 2>/dev/null || true
+			docker info 2>/dev/null | grep -A 5 'Registry Mirrors' || true
+		fi
+		if uci -q show udpxy >/dev/null 2>&1 || [ -n "$(pidof udpxy 2>/dev/null)" ]; then
+			echo "--- IPTV (udpxy) 配置 ---"
+			uci -q show udpxy 2>/dev/null || true
+		fi
+		logread 2>/dev/null | grep -iE 'miniupnpd|udpxy|igmpproxy' | tail -n 40 | sanitize_output || true
 		echo ""
 	fi
 
 	# ==========================================================================
-	# 13. 防火墙 (Firewall4 / Nftables) 规则表、Flowtable 加速与拨号/网络事件日志
+	# 13. 防火墙 (Firewall4 / Nftables) 加速表、自定义钩子命中与网络事件日志
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[13] Nftables 加速表状态与网络接口/PPPoE 拨号日志 (netifd / pppd)"
+	echo "[13] Nftables 加速表、PCDN/监控/Fullcone 命中计数与网络事件日志"
 	echo "======================================================================"
-	echo "--- Nftables 活跃表清单與 Flowtable 定义 ---"
 	nft list tables 2>/dev/null || true
 	nft list flowtables 2>/dev/null || true
+	echo "--- Fullcone / PCDN / Camera 自定义规则命中计数 ---"
+	nft list ruleset 2>/dev/null | grep -iE 'fullcone|pcdn|camera|upnp_prerouting' | head -n 40 || true
 	if nft list table inet homeproxy >/dev/null 2>&1; then
-		echo "--- Nftables inet homeproxy 表摘要 (前 80 行) ---"
-		nft list table inet homeproxy 2>/dev/null | head -n 80 | sanitize_output || true
+		echo "--- Nftables inet homeproxy 表摘要 (前 60 行) ---"
+		nft list table inet homeproxy 2>/dev/null | head -n 60 | sanitize_output || true
 	fi
-	echo "--- 网络接口与 PPPoE 拨号/重连日志 (netifd / pppd / odhcp) ---"
-	logread 2>/dev/null | grep -iE 'netifd|pppd|pppoe|wan|link|udhcpc|firewall' | tail -n 120 | sanitize_output || true
+	echo "--- 网络接口与 PPPoE 拨号/重连日志 (过滤无用启动硬件噪音) ---"
+	logread 2>/dev/null | grep -iE 'netifd|pppd|pppoe|wan|link is|udhcpc|firewall|odhcpd' | tail -n 80 | sanitize_output || true
 	echo ""
 
 	# ==========================================================================
-	# 14. 内核日志 (dmesg) 与全局系统日志 (logread)
+	# 14. 内核日志 (dmesg 异常告警) 与全局系统日志 (logread 告警 + 最新 120 行)
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[14] 内核日志 (dmesg 告警/异常与最新 120 行)"
+	echo "[14] 内核异常告警 (dmesg) 与全局系统告警 (logread)"
 	echo "======================================================================"
-	dmesg 2>/dev/null | grep -iE 'error|warn|fail|drop|oom|panic|oops|reset|timeout|link is|fullcone|bbr|bpf|conntrack' | tail -n 120 | sanitize_output || true
-	echo "--- dmesg 最新 120 行 ---"
-	dmesg 2>/dev/null | tail -n 120 | sanitize_output || true
+	echo "--- dmesg 关键告警与网络事件 ---"
+	dmesg 2>/dev/null | grep -iE 'error|warn|fail|drop|oom|panic|oops|reset|timeout|link is|fullcone|bbr|bpf|conntrack' | tail -n 80 | sanitize_output || true
 	echo ""
-
+	echo "--- logread 告警汇总 ---"
+	logread 2>/dev/null | grep -iE 'error|warn|fail|fatal|timeout|refused|drop|kill|oom' | grep -vE 'Wireless module not found|GPT:' | tail -n 100 | sanitize_output || true
+	echo ""
+	echo "--- logread 最新 120 行 (过滤开机 USB/ATA 噪音) ---"
+	logread 2>/dev/null | grep -vE 'uhci_hcd|ehci-pci|hub [0-9]|ata[0-9]:|ums-|ACPI: PCI: Interrupt link' | tail -n 120 | sanitize_output || true
 	echo "======================================================================"
-	echo "[15] 全局系统运行日志 (logread 告警汇总与最新 250 行)"
-	echo "======================================================================"
-	logread 2>/dev/null | grep -iE 'error|warn|fail|fatal|timeout|refused|drop|kill|oom' | tail -n 150 | sanitize_output || true
-	echo "--- logread 最新 250 行 ---"
-	logread 2>/dev/null | tail -n 250 | sanitize_output || true
-	echo "======================================================================"
-	echo "报告生成完毕 (共 15 大模块，已自动脱敏隐私字段，可直接下载或复制给 AI 进行深度调优分析)"
+	echo "报告生成完毕 (v2.0 共 15 模块，含自动红灯体检，已自动脱敏隐私字段，可直接发给 AI 深度调优)"
 	echo "======================================================================"
 }
 
-collect_report > "$OUT_FILE" 2>&1
-cat "$OUT_FILE"
+collect_report > "${OUT_FILE}.tmp" 2>&1
+mv -f "${OUT_FILE}.tmp" "${OUT_FILE}"
+cat "${OUT_FILE}"
