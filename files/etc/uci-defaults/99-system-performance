@@ -312,10 +312,11 @@ if uci -q get homeproxy.config >/dev/null 2>&1; then
 	uci -q set homeproxy.config.routing_port='all'
 	uci -q set homeproxy.config.ipv6_support='0'
 	uci -q commit homeproxy
-	# 确保新版 OpenWrt/ImmortalWrt 多实例 dnsmasq 能加载 HomeProxy 写入的 /tmp/dnsmasq.d/dnsmasq-homeproxy.conf，防止 DNS 绕过 5333 泄露
+	# 通过 UCI confdir 让 dnsmasq 的 ujail 自动挂载 /tmp/dnsmasq.d，避免直接写 /etc/dnsmasq.conf 触发 ujail 找不到目录崩溃
 	mkdir -p /tmp/dnsmasq.d 2>/dev/null || true
-	if ! grep -q '^conf-dir=/tmp/dnsmasq.d$' /etc/dnsmasq.conf 2>/dev/null; then
-		echo 'conf-dir=/tmp/dnsmasq.d' >> /etc/dnsmasq.conf
+	if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+		uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
+		uci -q commit dhcp
 	fi
 fi
 
