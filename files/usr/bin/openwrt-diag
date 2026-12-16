@@ -474,10 +474,96 @@ collect_report() {
 	fi
 
 	# ==========================================================================
-	# 13. 防火墙 (Firewall4 / Nftables) 加速表、自定义钩子命中与网络事件日志
+	# 13. 全链路流量分析、高峰时段 (vnstat) 与活跃连接画像 (Top 15 设备 + Top 10 端口)
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[13] Nftables 加速表、PCDN/监控/Fullcone 命中计数与网络事件日志"
+	echo "[13] 全链路流量分析、高峰时段与活跃连接画像 (1秒实时速率 / Top设备 / 端口分布)"
+	echo "======================================================================"
+	echo "--- 各活跃网口 1 秒实时速率 (Mbps) 与开机累计流量 (GB) ---"
+	net_s1="$(cat /proc/net/dev 2>/dev/null)"
+	sleep 1
+	net_s2="$(cat /proc/net/dev 2>/dev/null)"
+	awk -v s1="$net_s1" -v s2="$net_s2" 'BEGIN {
+		n1 = split(s1, a1, "\n")
+		for (i = 3; i <= n1; i++) {
+			gsub(":", " ", a1[i])
+			split(a1[i], f1)
+			if (f1[1] != "" && f1[1] != "lo") { rx1[f1[1]] = f1[2]; tx1[f1[1]] = f1[10] }
+		}
+		printf "%-12s | %10s | %10s | %10s | %10s\n", "Interface", "RX(Mbps)", "TX(Mbps)", "TotalRX(GB)", "TotalTX(GB)"
+		n2 = split(s2, a2, "\n")
+		for (i = 3; i <= n2; i++) {
+			gsub(":", " ", a2[i])
+			split(a2[i], f2)
+			dev = f2[1]
+			if (dev == "" || dev == "lo" || !(dev in rx1)) continue
+			if (f2[2] + f2[10] == 0) continue
+			rxm = (f2[2] - rx1[dev]) * 8 / 1000000
+			txm = (f2[10] - tx1[dev]) * 8 / 1000000
+			if (rxm < 0) rxm = 0
+			if (txm < 0) txm = 0
+			printf "%-12s | %10.2f | %10.2f | %10.2f | %10.2f\n", dev, rxm, txm, f2[2]/1073741824, f2[10]/1073741824
+		}
+	}' 2>/dev/null || true
+
+	if command -v vnstat >/dev/null 2>&1; then
+		vn_if=""
+		[ -d /sys/class/net/pppoe-wan ] && vn_if="pppoe-wan"
+		echo "--- 历史流量高峰时段 (vnstat 近 24 小时 & 近 7 天) ---"
+		if [ -n "$vn_if" ]; then
+			vnstat -i "$vn_if" -h 24 2>/dev/null || vnstat -i "$vn_if" -h 2>/dev/null || true
+			vnstat -i "$vn_if" -d 7 2>/dev/null || vnstat -i "$vn_if" -d 2>/dev/null || true
+		else
+			vnstat -h 24 2>/dev/null || vnstat -h 2>/dev/null || true
+			vnstat -d 7 2>/dev/null || vnstat -d 2>/dev/null || true
+		fi
+	fi
+
+	if [ -r /proc/net/nf_conntrack ]; then
+		echo "--- 局域网设备活跃连接数 Top 15 (TCP / UDP 拆分) ---"
+		awk '
+			NR==FNR { if ($3 != "" && $4 != "") host[$3]=$4; next }
+			{
+				proto = $3
+				src = ""
+				for (i = 4; i <= NF; i++) {
+					if (index($i, "src=") == 1) { src = substr($i, 5); break }
+				}
+				if (src == "") next
+				tot[src]++
+				if (proto == "tcp") tcp[src]++
+				else if (proto == "udp") udp[src]++
+			}
+			END {
+				for (ip in tot) {
+					h = (ip in host && host[ip] != "*") ? host[ip] : "-"
+					printf "%7d | TCP:%-6d | UDP:%-6d | %-18s | %s\n", tot[ip], tcp[ip]+0, udp[ip]+0, ip, h
+				}
+			}
+		' /tmp/dhcp.leases /proc/net/nf_conntrack 2>/dev/null | sort -rn | head -n 15
+
+		echo "--- 外网活跃连接目标协议/端口 Top 10 ---"
+		awk '
+			{
+				proto = $3
+				dp = ""
+				for (i = 4; i <= NF; i++) {
+					if (index($i, "dport=") == 1) { dp = substr($i, 7); break }
+				}
+				if (dp != "") cnt[proto "/" dp]++
+			}
+			END {
+				for (k in cnt) printf "%7d | %s\n", cnt[k], k
+			}
+		' /proc/net/nf_conntrack 2>/dev/null | sort -rn | head -n 10
+	fi
+	echo ""
+
+	# ==========================================================================
+	# 14. 防火墙 (Firewall4 / Nftables) 加速表、自定义钩子命中与网络事件日志
+	# ==========================================================================
+	echo "======================================================================"
+	echo "[14] Nftables 加速表、PCDN/监控/Fullcone 命中计数与网络事件日志"
 	echo "======================================================================"
 	nft list tables 2>/dev/null || true
 	nft list flowtables 2>/dev/null || true
@@ -492,10 +578,10 @@ collect_report() {
 	echo ""
 
 	# ==========================================================================
-	# 14. 内核日志 (dmesg 异常告警) 与全局系统日志 (logread 告警 + 最新 120 行)
+	# 15. 内核日志 (dmesg 异常告警) 与全局系统日志 (logread 告警 + 最新 120 行)
 	# ==========================================================================
 	echo "======================================================================"
-	echo "[14] 内核异常告警 (dmesg) 与全局系统告警 (logread)"
+	echo "[15] 内核异常告警 (dmesg) 与全局系统告警 (logread)"
 	echo "======================================================================"
 	echo "--- dmesg 关键告警与网络事件 ---"
 	dmesg 2>/dev/null | grep -iE 'error|warn|fail|drop|oom|panic|oops|reset|timeout|link is|fullcone|bbr|bpf|conntrack' | tail -n 80 | sanitize_output || true
@@ -506,7 +592,7 @@ collect_report() {
 	echo "--- logread 最新 120 行 (过滤开机 USB/ATA 噪音) ---"
 	logread 2>/dev/null | grep -vE 'uhci_hcd|ehci-pci|hub [0-9]|ata[0-9]:|ums-|ACPI: PCI: Interrupt link' | tail -n 120 | sanitize_output || true
 	echo "======================================================================"
-	echo "报告生成完毕 (v2.0 共 15 模块，含自动红灯体检，已自动脱敏隐私字段，可直接发给 AI 深度调优)"
+	echo "报告生成完毕 (v2.1 共 16 模块，含自动红灯体检与流量画像，已自动脱敏隐私字段，可直接发给 AI 深度调优)"
 	echo "======================================================================"
 }
 
