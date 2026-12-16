@@ -1,3 +1,3 @@
 # 监控录像机/摄像头外网推流标记为 CS4 (直通 CAKE Video 零丢包高优队列，彻底无视 PCDN 满载)
-ip saddr { 192.168.1.10, 192.168.1.11, 192.168.1.27 } ip dscp set cs4 counter comment "Camera/NVR upload -> Video(CS4)"
-ip daddr { 192.168.1.10, 192.168.1.11, 192.168.1.27 } ip dscp set cs4 counter comment "Camera/NVR download -> Video(CS4)"
+ip saddr { 192.168.1.2, 192.168.1.10, 192.168.1.11, 192.168.1.27 } ip dscp set cs4 counter comment "Camera/NVR upload -> Video(CS4)"
+ip daddr { 192.168.1.2, 192.168.1.10, 192.168.1.11, 192.168.1.27 } ip dscp set cs4 counter comment "Camera/NVR download -> Video(CS4)"

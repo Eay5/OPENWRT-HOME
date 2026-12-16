@@ -156,11 +156,12 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 		uci -q set "smartdns.${sec}.name=$1"
 		uci -q set "smartdns.${sec}.ip=$2"
 		uci -q set "smartdns.${sec}.type=$3"
+		[ -n "${4:-}" ] && uci -q set "smartdns.${sec}.port=$4"
 	}
 	add_smartdns_srv "AliDNS-UDP" "223.5.5.5" "udp"
 	add_smartdns_srv "AliDNS-DoH" "https://223.5.5.5/dns-query" "https"
+	add_smartdns_srv "AliDNS-DoT" "223.5.5.5" "tls" "853"
 	add_smartdns_srv "DNSPod-UDP" "119.29.29.29" "udp"
-	add_smartdns_srv "DNSPod-DoH" "https://1.12.12.12/dns-query" "https"
 	add_smartdns_srv "ByteDance-UDP" "180.184.1.1" "udp"
 	uci -q commit smartdns
 fi
@@ -247,5 +248,19 @@ if uci -q get irqbalance.irqbalance >/dev/null 2>&1; then
 	[ -x /etc/init.d/irqbalance ] && /etc/init.d/irqbalance enable >/dev/null 2>&1 || true
 fi
 [ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd enable >/dev/null 2>&1 || true
+
+# 默认关闭未接 IPTV 时的 igmpproxy 自启，避免局域网 UPnP/SSDP 组播触发 MRT_DEL_MFC 日志刷屏
+if [ -x /etc/init.d/igmpproxy ]; then
+	/etc/init.d/igmpproxy disable >/dev/null 2>&1 || true
+	/etc/init.d/igmpproxy stop >/dev/null 2>&1 || true
+fi
+
+# 预设 vnstat 同时监控 pppoe-wan 与 eth0，确保 24 小时高峰时段统计开箱即有数据
+if uci -q get vnstat.@vnstat[0] >/dev/null 2>&1; then
+	uci -q del_list vnstat.@vnstat[0].interface='pppoe-wan' 2>/dev/null || true
+	uci -q add_list vnstat.@vnstat[0].interface='pppoe-wan'
+	uci -q commit vnstat
+	command -v vnstat >/dev/null 2>&1 && vnstat --add -i pppoe-wan >/dev/null 2>&1 || true
+fi
 
 exit 0
