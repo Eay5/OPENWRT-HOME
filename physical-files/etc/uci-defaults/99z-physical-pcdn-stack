@@ -263,4 +263,49 @@ if uci -q get vnstat.@vnstat[0] >/dev/null 2>&1; then
 	command -v vnstat >/dev/null 2>&1 && vnstat --add -i pppoe-wan >/dev/null 2>&1 || true
 fi
 
+# ==============================================================================
+# 6. x86 sysupgrade 无损保留第 3 分区 (起始于 4194304 扇区 / 2GiB 处的 /opt/docker 数据盘)
+# ==============================================================================
+# 原理：sysupgrade 重写 GPT 头后不会擦除 2GiB 之后的真实 ext4 数据块；
+#       首次开机若检测到第 3 分区缺失，但 4194304 扇区处存在 ext4 魔数 (0xEF53 -> 53ef)，
+#       则无损补回 GPT 3 号分区条目并自动挂载至 /opt/docker，绝不格式化！
+DISK_DEV=""
+PART3_DEV=""
+if [ -b /dev/nvme0n1 ]; then
+	DISK_DEV="/dev/nvme0n1"
+	PART3_DEV="/dev/nvme0n1p3"
+elif [ -b /dev/sda ]; then
+	DISK_DEV="/dev/sda"
+	PART3_DEV="/dev/sda3"
+fi
+
+if [ -n "$DISK_DEV" ]; then
+	if [ ! -b "$PART3_DEV" ]; then
+		# 校验 4194304 扇区 + 1080 字节 (即扇区 4194306 偏移 56 字节) 处的 ext4 superblock magic (53ef)
+		ext4_magic="$(dd if="$DISK_DEV" bs=512 skip=4194306 count=1 2>/dev/null | dd bs=1 skip=56 count=2 2>/dev/null | hexdump -e '2/1 "%02x"' 2>/dev/null || true)"
+		if [ "$ext4_magic" = "53ef" ]; then
+			if command -v parted >/dev/null 2>&1; then
+				printf "Fix\n" | parted ---pretend-input-tty "$DISK_DEV" print >/dev/null 2>&1 || true
+				parted -s -a optimal "$DISK_DEV" mkpart docker-data ext4 4194304s 100% >/dev/null 2>&1 || true
+			elif command -v fdisk >/dev/null 2>&1; then
+				printf "n\n3\n4194304\n\nw\n" | fdisk --wipe=never --wipe-partitions=never "$DISK_DEV" >/dev/null 2>&1 || true
+			fi
+			command -v partx >/dev/null 2>&1 && partx -u "$DISK_DEV" >/dev/null 2>&1 || true
+			sleep 1
+		fi
+	fi
+
+	if [ -b "$PART3_DEV" ]; then
+		mkdir -p /opt/docker
+		uci -q set fstab.docker_data='mount'
+		uci -q set fstab.docker_data.target='/opt/docker'
+		uci -q set fstab.docker_data.device="$PART3_DEV"
+		uci -q set fstab.docker_data.fstype='ext4'
+		uci -q set fstab.docker_data.options='rw,noatime'
+		uci -q set fstab.docker_data.enabled='1'
+		uci -q commit fstab
+		mount -t ext4 -o rw,noatime "$PART3_DEV" /opt/docker >/dev/null 2>&1 || true
+	fi
+fi
+
 exit 0
