@@ -166,6 +166,12 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q commit smartdns
 fi
 
+# 3.2.1 对齐物理主路由 HomeProxy 国内 DNS 端口 (物理机 SmartDNS 监听 :653，避免继承旁路由的 :6053 导致开启代理时国内解析超时)
+if uci -q get homeproxy.config >/dev/null 2>&1; then
+	uci -q set homeproxy.config.china_dns_server='udp://127.0.0.1:653'
+	uci -q commit homeproxy
+fi
+
 # 3.3 AdGuard Home：适配官方 ujail 非 root 权限与 /etc/adguardhome/adguardhome.yaml 路径，运行数据放入 /var (tmpfs 内存盘)
 mkdir -p /etc/adguardhome /var/adguardhome
 if [ ! -f /etc/adguardhome/adguardhome.yaml ] && [ -f /etc/adguardhome.yaml ]; then
