@@ -6,7 +6,7 @@ source "${script_dir}/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.1.1"
-target_hostname="EAY"
+target_hostname="EAY-Core"
 
 # 安装 physical 构建专用覆盖文件。
 # 这里统一复制 physical-files/ 下的内容，避免 Intel 优化脚本和首启网口规则散落在多个位置单独处理。

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 target_default_ip="192.168.1.1"
-target_hostname="EAY"
+target_hostname="EAY-Core"
 
 echo "=== [LEDE 6.18 Physical Part 2] 应用物理机基础配置与多网口首启划分 ==="
 

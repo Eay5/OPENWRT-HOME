@@ -3,6 +3,19 @@
 # 命名 99z-* 确保排在通用 99-system-performance 之后执行，精准覆盖并固化全套实战架构
 
 # ==============================================================================
+# 0. 物理主路由主机名标识 (EAY-Core，与旁路由 EAY / EAY-LUCKY 清晰区分)
+# ==============================================================================
+if uci -q get system.@system[0] >/dev/null 2>&1; then
+	cur_host="$(uci -q get system.@system[0].hostname 2>/dev/null || true)"
+	case "$cur_host" in
+		""|"OpenWrt"|"ImmortalWrt"|"LEDE"|"EAY")
+			uci -q set system.@system[0].hostname='EAY-Core'
+			uci -q commit system
+			;;
+	esac
+fi
+
+# ==============================================================================
 # 1. 防火墙底层约束：严格关闭软/硬件流分载 + 开启 Fullcone NAT + WAN MSS 钳制
 # ==============================================================================
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
