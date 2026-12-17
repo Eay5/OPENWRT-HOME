@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "domain_suffix": [
+        "todesk.com",
+        "todesk.cn",
+        "todesk.net",
+        "todesk.cc",
+        "todesk.io",
+        "uuyc.163.com",
+        "uu.163.com",
+        "gv.163.com",
+        "gameviewer.163.com",
+        "gameviewer.cn",
+        "gameviewer.com",
+        "netease.com",
+        "netease.im",
+        "163.com",
+        "126.net"
+      ],
+      "domain_keyword": [
+        "todesk",
+        "uuyc",
+        "gameviewer"
+      ]
+    }
+  ]
+}

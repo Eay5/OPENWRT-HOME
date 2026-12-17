@@ -1,0 +1,65 @@
+#!/bin/sh
+# 首次开机幂等写入 HomeProxy 国内远程桌面（UU远程 / ToDesk）强制直连规则集
+# 内置模式（绕过大陆等）由 /etc/homeproxy/resources/direct_list.txt 自动生效（路由直连 + 国内 DNS）；
+# 本脚本额外为自定义规则模式注册本地 ruleset 与顶部直连 routing_rule，确保全模式走国内直连。
+
+[ -f /etc/config/homeproxy ] || exit 0
+[ -f /etc/homeproxy/rules/cn_remote_direct.json ] || exit 0
+
+# 1. 注册本地规则集 cn_remote_direct (Sing-box version 1 source 格式)
+uci -q set homeproxy.cn_remote_direct='ruleset'
+uci -q set homeproxy.cn_remote_direct.label='cn_remote_direct'
+uci -q set homeproxy.cn_remote_direct.type='local'
+uci -q set homeproxy.cn_remote_direct.format='source'
+uci -q set homeproxy.cn_remote_direct.path='/etc/homeproxy/rules/cn_remote_direct.json'
+uci -q set homeproxy.cn_remote_direct.enabled='1'
+
+# 2. 添加直连路由规则 direct_cn_remote (直接走 direct-out)
+uci -q set homeproxy.direct_cn_remote='routing_rule'
+uci -q set homeproxy.direct_cn_remote.label='direct_cn_remote'
+uci -q set homeproxy.direct_cn_remote.enabled='1'
+uci -q set homeproxy.direct_cn_remote.mode='default'
+uci -q del homeproxy.direct_cn_remote.rule_set 2>/dev/null || true
+uci -q add_list homeproxy.direct_cn_remote.rule_set='cn_remote_direct'
+uci -q set homeproxy.direct_cn_remote.action='route'
+uci -q set homeproxy.direct_cn_remote.outbound='direct-out'
+
+# 3. 若用户自定义了国内 DNS 服务器，同步添加顶部国内 DNS 规则，防止被远程 DNS 解析到海外中继
+pick_china_dns_server() {
+	local dns_sec=""
+	for pref in dns_china china_dns cn_dns smartdns local_dns; do
+		if uci -q get "homeproxy.${pref}" >/dev/null 2>&1; then
+			dns_sec="$pref"
+			break
+		fi
+	done
+	printf "%s" "$dns_sec"
+}
+
+CHINA_DNS="$(pick_china_dns_server)"
+if [ -n "$CHINA_DNS" ]; then
+	uci -q set homeproxy.dns_cn_remote_direct='dns_rule'
+	uci -q set homeproxy.dns_cn_remote_direct.label='dns_cn_remote_direct'
+	uci -q set homeproxy.dns_cn_remote_direct.enabled='1'
+	uci -q set homeproxy.dns_cn_remote_direct.mode='default'
+	uci -q del homeproxy.dns_cn_remote_direct.rule_set 2>/dev/null || true
+	uci -q add_list homeproxy.dns_cn_remote_direct.rule_set='cn_remote_direct'
+	uci -q set homeproxy.dns_cn_remote_direct.action='route'
+	uci -q set homeproxy.dns_cn_remote_direct.server="$CHINA_DNS"
+fi
+
+# 4. 置顶直连规则（排在所有普通路由规则最前）
+first_rr_idx="$(uci -q show homeproxy 2>/dev/null | awk -F'[.=]' '/^homeproxy\.[^.=]+=/{idx++; if ($3=="routing_rule" && $2!="direct_cn_remote") {print idx-1; exit}}')"
+if [ -n "$first_rr_idx" ]; then
+	uci -q reorder "homeproxy.direct_cn_remote=${first_rr_idx}" 2>/dev/null || true
+fi
+
+if [ -n "$CHINA_DNS" ]; then
+	first_dr_idx="$(uci -q show homeproxy 2>/dev/null | awk -F'[.=]' '/^homeproxy\.[^.=]+=/{idx++; if ($3=="dns_rule" && $2!="dns_cn_remote_direct") {print idx-1; exit}}')"
+	if [ -n "$first_dr_idx" ]; then
+		uci -q reorder "homeproxy.dns_cn_remote_direct=${first_dr_idx}" 2>/dev/null || true
+	fi
+fi
+
+uci -q commit homeproxy
+exit 0
