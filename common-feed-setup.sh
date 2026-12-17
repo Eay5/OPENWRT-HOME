@@ -132,9 +132,24 @@ if os.path.isfile(gen_client):
     if old_parse_return in content:
         content = content.replace(old_parse_return, doh_bootstrap_code, 1)
 
+    # 1.2 修复 sing-box 1.14+ 将 dns.rules 中的 strategy 和 geoip-cn 地址过滤字段升级为 FATAL 导致崩溃循环的问题
+    content = re.sub(
+        r"(\t\tpush\(config\.dns\.rules,\s*\{\s*rule_set:\s*'geosite-cn',\s*action:\s*'route',\s*server:\s*'china-dns'),\s*strategy:\s*'prefer_ipv6'(\s*\}\);)",
+        r"\1\2",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(
+        r"\n\t\tpush\(config\.dns\.rules,\s*\{\s*type:\s*'logical',\s*mode:\s*'and',\s*rules:\s*\[\s*\{\s*rule_set:\s*'geosite-noncn',\s*invert:\s*true\s*\},\s*\{\s*rule_set:\s*'geoip-cn'\s*\}\s*\],\s*action:\s*'route',\s*server:\s*'china-dns'(?:,\s*strategy:\s*'prefer_ipv6')?\s*\}\);",
+        "",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(r"\t\t\tstrategy:\s*cfg\.domain_strategy,\n", "", content)
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
-    print("Patched HomeProxy generate_client.uc (DoH Anycast bootstrap).")
+    print("Patched HomeProxy generate_client.uc (DoH Anycast bootstrap + sing-box 1.14+ DNS rules compat).")
 
 # 2. 增强 client.js 前端下拉框选项
 client_js = os.path.join(hp_dir, "htdocs/luci-static/resources/view/homeproxy/client.js")

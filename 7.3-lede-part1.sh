@@ -104,6 +104,22 @@ if os.path.isfile(gen_client):
 \t}'''
     if old_parse_return in content:
         content = content.replace(old_parse_return, doh_bootstrap_code, 1)
+
+    # 修复 sing-box 1.14+ 将 dns.rules 中的 strategy 和 geoip-cn 地址过滤字段升级为 FATAL 的兼容问题
+    content = re.sub(
+        r"(\t\tpush\(config\.dns\.rules,\s*\{\s*rule_set:\s*'geosite-cn',\s*action:\s*'route',\s*server:\s*'china-dns'),\s*strategy:\s*'prefer_ipv6'(\s*\}\);)",
+        r"\1\2",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(
+        r"\n\t\tpush\(config\.dns\.rules,\s*\{\s*type:\s*'logical',\s*mode:\s*'and',\s*rules:\s*\[\s*\{\s*rule_set:\s*'geosite-noncn',\s*invert:\s*true\s*\},\s*\{\s*rule_set:\s*'geoip-cn'\s*\}\s*\],\s*action:\s*'route',\s*server:\s*'china-dns'(?:,\s*strategy:\s*'prefer_ipv6')?\s*\}\);",
+        "",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(r"\t\t\tstrategy:\s*cfg\.domain_strategy,\n", "", content)
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
 
