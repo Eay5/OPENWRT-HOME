@@ -234,14 +234,14 @@ if [ -f /www/luci-static/resources/view/status/include/10_system.js ]; then
 fi
 
 # ==============================================================================
-# 5. SQM CAKE (layer_cake.qos + diffserv4) 1:1 实机参数，开箱即启用（上行 92000 kbit/s）
+# 5. SQM CAKE (layer_cake.qos + diffserv4) 1:1 实机参数，开箱即启用（上行 100000 kbit/s，对应 12 MB/s 净吞吐）
 # ==============================================================================
 if [ -f /etc/config/sqm ]; then
 	uci -q set sqm.eth1='queue'
 	uci -q set sqm.eth1.enabled='1'
 	uci -q set sqm.eth1.interface='pppoe-wan'
 	uci -q set sqm.eth1.download='0'
-	uci -q set sqm.eth1.upload='92000'
+	uci -q set sqm.eth1.upload='100000'
 	uci -q set sqm.eth1.qdisc='cake'
 	uci -q set sqm.eth1.script='layer_cake.qos'
 	uci -q set sqm.eth1.qdisc_advanced='1'
