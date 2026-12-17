@@ -183,6 +183,22 @@ if os.path.isfile(def_config):
     with open(def_config, "w", encoding="utf-8") as f:
         f.write(content)
     print("Patched HomeProxy default config (IPv6 off, default DoH https://8.8.8.8/dns-query).")
+
+# 4. 为 sing-box-c 注入 Go 运行时内存上限与平衡 GC 参数 (防高并发 OOM 且保持低延迟抖动)
+hp_init = os.path.join(hp_dir, "root/etc/init.d/homeproxy")
+if os.path.isfile(hp_init):
+    with open(hp_init, "r", encoding="utf-8") as f:
+        init_content = f.read()
+    anchor = 'procd_append_param command run --config "$RUN_DIR/sing-box-c.json"'
+    if "GOMEMLIMIT=" not in init_content and anchor in init_content:
+        init_content = init_content.replace(
+            anchor,
+            anchor + '\n\t\tprocd_append_param env GOMEMLIMIT=512MiB GOGC=80',
+            1,
+        )
+        with open(hp_init, "w", encoding="utf-8") as f:
+            f.write(init_content)
+        print("Patched HomeProxy init.d (sing-box-c GOMEMLIMIT=512MiB GOGC=80).")
 EOF
 
     # 补充 HomeProxy 简体中文本地化对照表

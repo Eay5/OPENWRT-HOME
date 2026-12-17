@@ -302,15 +302,17 @@ if [ -x /etc/init.d/odhcpd ]; then
 	/etc/init.d/odhcpd stop >/dev/null 2>&1 || true
 fi
 
-# HomeProxy 出厂最佳预设（TUN 模式、大陆白名单、全端口代理、国外 DNS 采用免死锁纯 IP 加密通道，国内 DNS 接驳 SmartDNS 6053 毫秒级极速缓存）
+	# HomeProxy 出厂最佳预设（Redirect+TProxy 内核态零拷贝转发、大陆白名单、全端口代理、开启 DNS/RDRC 缓存，国外免死锁纯 IP DoH，国内 SmartDNS 6053）
 if uci -q get homeproxy.config >/dev/null 2>&1; then
 	# 优化国外 DNS：采用纯 IP 格式的多重免死锁 DoH (8.8.8.8)，彻底消除冷启动与域名解析循环死锁
 	uci -q set homeproxy.config.dns_server='https://8.8.8.8/dns-query'
 	uci -q set homeproxy.config.china_dns_server='udp://127.0.0.1:6053'
 	uci -q set homeproxy.config.routing_mode='bypass_mainland_china'
-	uci -q set homeproxy.config.proxy_mode='tun'
+	uci -q set homeproxy.config.proxy_mode='redirect_tproxy'
 	uci -q set homeproxy.config.routing_port='all'
 	uci -q set homeproxy.config.ipv6_support='0'
+	uci -q set homeproxy.config.dns_disable_cache='0'
+	uci -q set homeproxy.config.cache_file_store_rdrc='1'
 	uci -q commit homeproxy
 	# 通过 UCI confdir 让 dnsmasq 的 ujail 自动挂载 /tmp/dnsmasq.d，避免直接写 /etc/dnsmasq.conf 触发 ujail 找不到目录崩溃
 	mkdir -p /tmp/dnsmasq.d 2>/dev/null || true

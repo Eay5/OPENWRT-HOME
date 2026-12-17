@@ -125,6 +125,20 @@ if os.path.isfile(def_config):
     content = re.sub(r"option dns_server '8.8.8.8'", "option dns_server 'https://8.8.8.8/dns-query'", content)
     with open(def_config, "w", encoding="utf-8") as f:
         f.write(content)
+
+hp_init = os.path.join(hp_dir, "root/etc/init.d/homeproxy")
+if os.path.isfile(hp_init):
+    with open(hp_init, "r", encoding="utf-8") as f:
+        init_content = f.read()
+    anchor = 'procd_append_param command run --config "$RUN_DIR/sing-box-c.json"'
+    if "GOMEMLIMIT=" not in init_content and anchor in init_content:
+        init_content = init_content.replace(
+            anchor,
+            anchor + '\n\t\tprocd_append_param env GOMEMLIMIT=512MiB GOGC=80',
+            1,
+        )
+        with open(hp_init, "w", encoding="utf-8") as f:
+            f.write(init_content)
 print("Patched HomeProxy for LEDE 7.3.")
 PYEOF
 
