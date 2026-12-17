@@ -223,6 +223,7 @@ fi
 # 修复上游 luci-app-upnp 正则未兼容 nftables "counter packets X bytes Y" 字段导致网页映射列表为空的 BUG
 if [ -f /usr/share/rpcd/ucode/luci.upnp ]; then
 	sed -i 's/th dport (\[0-9\]+) dnat ip to/th dport ([0-9]+).* dnat ip to/' /usr/share/rpcd/ucode/luci.upnp 2>/dev/null || true
+	[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart >/dev/null 2>&1 || true
 fi
 
 # 美化 LuCI 原生概览「系统」卡片：本地时间去掉 GMT+8，已运行时长改为中文（X天X小时X分X秒），并清理预压缩 .gz 缓存
