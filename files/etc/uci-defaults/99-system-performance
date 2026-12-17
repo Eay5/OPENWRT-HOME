@@ -62,6 +62,15 @@ fi
 
 # 设置系统时区为中国上海时间 (CST-8, Asia/Shanghai) 并配置国内高可用 NTP 授时服务
 if uci -q get system.@system[0] >/dev/null 2>&1; then
+	# HomeProxy 旁路由版本保留配置升级时，将旧默认主机名 EAY 自动升级为 EAY-Proxy（物理机版由 99z-physical-pcdn-stack 设为 EAY-Core）
+	if [ ! -f /etc/sysctl.d/99-physical-pcdn.conf ] && [ -f /etc/config/homeproxy ]; then
+		cur_host="$(uci -q get system.@system[0].hostname 2>/dev/null || true)"
+		case "$cur_host" in
+			""|"OpenWrt"|"ImmortalWrt"|"LEDE"|"EAY")
+				uci -q set system.@system[0].hostname='EAY-Proxy'
+				;;
+		esac
+	fi
 	uci -q set system.@system[0].timezone='CST-8'
 	uci -q set system.@system[0].zonename='Asia/Shanghai'
 	uci -q set system.@system[0].log_size='512'

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 target_default_ip="192.168.0.233"
-target_hostname="EAY"
+target_hostname="EAY-Proxy"
 
 echo "=== [LEDE 6.18 HomeProxy Part 2] 应用基础系统配置 ==="
 

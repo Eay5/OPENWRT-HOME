@@ -6,7 +6,7 @@ source "${script_dir}/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.233"
-target_hostname="EAY"
+target_hostname="EAY-Proxy"
 
 config_is_enabled() {
     local key="$1"

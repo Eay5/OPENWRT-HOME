@@ -4,7 +4,7 @@ set -euo pipefail
 
 target_kernel_series="7.3"
 target_default_ip="192.168.0.233"
-target_hostname="EAY"
+target_hostname="EAY-Proxy"
 
 echo "=== [LEDE 7.3 Part 2] 应用基础系统配置 (遵循 LEDE 官方 CONFIG_TESTING_KERNEL=y 启用 7.3) ==="
 
