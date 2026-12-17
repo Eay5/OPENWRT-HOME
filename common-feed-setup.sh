@@ -147,9 +147,15 @@ if os.path.isfile(gen_client):
     )
     content = re.sub(r"\t\t\tstrategy:\s*cfg\.domain_strategy,\n", "", content)
 
+    # 1.3 在 bypass_mainland_china 等非 custom 模式下，默认在 route.rules 的 sniff 之后注入 QUIC 阻断规则 (sing-box 1.14 原生 action: 'reject')
+    sniff_anchor = "\t\t{\n\t\t\taction: 'sniff'\n\t\t}\n\t],"
+    quic_inject = "\t\t{\n\t\t\taction: 'sniff'\n\t\t},\n\t\t{\n\t\t\tprotocol: 'quic',\n\t\t\taction: 'reject'\n\t\t}\n\t],"
+    if "protocol: 'quic'" not in content and sniff_anchor in content:
+        content = content.replace(sniff_anchor, quic_inject, 1)
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
-    print("Patched HomeProxy generate_client.uc (DoH Anycast bootstrap + sing-box 1.14+ DNS rules compat).")
+    print("Patched HomeProxy generate_client.uc (DoH Anycast bootstrap + sing-box 1.14+ DNS rules compat + QUIC reject).")
 
 # 2. 增强 client.js 前端下拉框选项
 client_js = os.path.join(hp_dir, "htdocs/luci-static/resources/view/homeproxy/client.js")

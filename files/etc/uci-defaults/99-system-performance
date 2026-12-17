@@ -244,7 +244,13 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].localservice='0'
 	uci -q set dhcp.@dnsmasq[0].rebind_protection='0'
 	uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
-	uci -q set dhcp.@dnsmasq[0].cachesize='10000'
+	uci -q set dhcp.@dnsmasq[0].use_stale_cache='0'
+	# 若安装了 HomeProxy，则关闭 dnsmasq 本地缓存由 sing-box + SmartDNS 统一管理，杜绝双重缓存脏数据；物理机由 99z-physical-pcdn-stack 单独覆盖
+	if uci -q get homeproxy.config >/dev/null 2>&1; then
+		uci -q set dhcp.@dnsmasq[0].cachesize='0'
+	else
+		uci -q set dhcp.@dnsmasq[0].cachesize='10000'
+	fi
 	uci -q set dhcp.@dnsmasq[0].dnsforwardmax='4096'
 	uci -q del dhcp.@dnsmasq[0].dns_forward_max 2>/dev/null || true
 	mkdir -p /tmp/resolv.conf.d 2>/dev/null || true
@@ -431,6 +437,7 @@ uci -q commit firewall
 if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].enabled='1'
 	uci -q set smartdns.@smartdns[0].port='6053'
+	uci -q set smartdns.@smartdns[0].auto_set_dnsmasq='0'
 	uci -q set smartdns.@smartdns[0].tcp_server='1'
 	uci -q set smartdns.@smartdns[0].ipv6_server='0'
 	uci -q set smartdns.@smartdns[0].bind_device='0'

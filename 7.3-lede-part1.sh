@@ -120,6 +120,11 @@ if os.path.isfile(gen_client):
     )
     content = re.sub(r"\t\t\tstrategy:\s*cfg\.domain_strategy,\n", "", content)
 
+    sniff_anchor = "\t\t{\n\t\t\taction: 'sniff'\n\t\t}\n\t],"
+    quic_inject = "\t\t{\n\t\t\taction: 'sniff'\n\t\t},\n\t\t{\n\t\t\tprotocol: 'quic',\n\t\t\taction: 'reject'\n\t\t}\n\t],"
+    if "protocol: 'quic'" not in content and sniff_anchor in content:
+        content = content.replace(sniff_anchor, quic_inject, 1)
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
 
