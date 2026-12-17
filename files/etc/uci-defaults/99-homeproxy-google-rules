@@ -1,0 +1,111 @@
+#!/bin/sh
+# 首次开机幂等写入 HomeProxy Google/GitHub 验证与防风控专属规则集
+# 仅在固件已安装 HomeProxy 时执行，不覆盖用户既有节点订阅与自定义配置
+
+[ -f /etc/config/homeproxy ] || exit 0
+[ -f /etc/homeproxy/rules/google_github_verify.json ] || exit 0
+
+# 1. 注册本地规则集 google_github_verify (Sing-box version 1 source 格式)
+uci -q set homeproxy.google_github_verify='ruleset'
+uci -q set homeproxy.google_github_verify.label='google_github_verify'
+uci -q set homeproxy.google_github_verify.type='local'
+uci -q set homeproxy.google_github_verify.format='source'
+uci -q set homeproxy.google_github_verify.path='/etc/homeproxy/rules/google_github_verify.json'
+uci -q set homeproxy.google_github_verify.enabled='1'
+
+# 查找固定的单一地区代理出站节点（严格避开 urltest / load-balance 避免验证/申诉中途出口 IP 跳变触发风控）
+pick_fixed_proxy_outbound() {
+	local cand="" node_type=""
+	# 优先查找已配置的非 urltest / 非 load-balance 路由节点
+	for sec in $(uci -q show homeproxy 2>/dev/null | sed -nE "s/^homeproxy\.([^.=]+)=routing_node$/\1/p"); do
+		[ "$(uci -q get "homeproxy.${sec}.enabled")" = "1" ] || continue
+		node_type="$(uci -q get "homeproxy.${sec}.node" 2>/dev/null || true)"
+		case "$node_type" in
+			""|urltest|load-balance|loadbalance|direct-out|block-out) continue ;;
+			*)
+				cand="$sec"
+				break
+				;;
+		esac
+	done
+	# 若尚无自定义 routing_node，则检查默认出站或回退至 main-out
+	if [ -z "$cand" ]; then
+		local def_out
+		def_out="$(uci -q get homeproxy.routing.default_outbound 2>/dev/null || true)"
+		if [ -n "$def_out" ] && [ "$def_out" != "direct-out" ] && [ "$def_out" != "block-out" ] && [ "$def_out" != "urltest" ]; then
+			cand="$def_out"
+		else
+			cand="main-out"
+		fi
+	fi
+	printf "%s" "$cand"
+}
+
+# 查找远程代理 DNS 服务器（确保 gstatic.cn / recaptcha.google.cn / recaptcha.net 不被国内 DNS 劫持）
+pick_remote_dns_server() {
+	local dns_sec=""
+	for pref in dns_cf_doh dns_google_doh dns_cf_dot dns_google_dot; do
+		if uci -q get "homeproxy.${pref}" >/dev/null 2>&1; then
+			dns_sec="$pref"
+			break
+		fi
+	done
+	if [ -z "$dns_sec" ]; then
+		dns_sec="$(uci -q get homeproxy.dns.default_server 2>/dev/null || true)"
+	fi
+	[ -n "$dns_sec" ] || dns_sec="default-dns"
+	printf "%s" "$dns_sec"
+}
+
+FIXED_OUTBOUND="$(pick_fixed_proxy_outbound)"
+REMOTE_DNS="$(pick_remote_dns_server)"
+
+# 2. 添加禁 QUIC 路由规则 block_google_quic (匹配 google_github_verify + UDP 443 -> block-out)
+uci -q set homeproxy.block_google_quic='routing_rule'
+uci -q set homeproxy.block_google_quic.label='block_google_quic'
+uci -q set homeproxy.block_google_quic.enabled='1'
+uci -q set homeproxy.block_google_quic.mode='default'
+uci -q del homeproxy.block_google_quic.rule_set 2>/dev/null || true
+uci -q add_list homeproxy.block_google_quic.rule_set='google_github_verify'
+uci -q set homeproxy.block_google_quic.network='udp'
+uci -q del homeproxy.block_google_quic.port 2>/dev/null || true
+uci -q add_list homeproxy.block_google_quic.port='443'
+uci -q set homeproxy.block_google_quic.action='reject'
+uci -q set homeproxy.block_google_quic.reject_method='default'
+uci -q set homeproxy.block_google_quic.outbound='block-out'
+
+# 3. 添加代理路由规则 proxy_google_github_verify (排在 block_google_quic 之后、国内直连规则之前，绑定单一固定出站)
+uci -q set homeproxy.proxy_google_github_verify='routing_rule'
+uci -q set homeproxy.proxy_google_github_verify.label='proxy_google_github_verify'
+uci -q set homeproxy.proxy_google_github_verify.enabled='1'
+uci -q set homeproxy.proxy_google_github_verify.mode='default'
+uci -q del homeproxy.proxy_google_github_verify.rule_set 2>/dev/null || true
+uci -q add_list homeproxy.proxy_google_github_verify.rule_set='google_github_verify'
+uci -q set homeproxy.proxy_google_github_verify.action='route'
+uci -q set homeproxy.proxy_google_github_verify.outbound="$FIXED_OUTBOUND"
+
+# 4. 添加 DNS 规则 dns_google_github_verify (排在 geosite-cn 等国内 DNS 规则之前，强制走远程代理 DNS)
+uci -q set homeproxy.dns_google_github_verify='dns_rule'
+uci -q set homeproxy.dns_google_github_verify.label='dns_google_github_verify'
+uci -q set homeproxy.dns_google_github_verify.enabled='1'
+uci -q set homeproxy.dns_google_github_verify.mode='default'
+uci -q del homeproxy.dns_google_github_verify.rule_set 2>/dev/null || true
+uci -q add_list homeproxy.dns_google_github_verify.rule_set='google_github_verify'
+uci -q set homeproxy.dns_google_github_verify.action='route'
+uci -q set homeproxy.dns_google_github_verify.server="$REMOTE_DNS"
+
+# 5. 精确调整规则顺序：确保 block_google_quic 位于所有 routing_rule 最顶部、proxy_google_github_verify 紧随其后，
+#    且 dns_google_github_verify 位于所有 dns_rule 最顶部（在 geosite-cn 等国内规则之前）
+first_rr_idx="$(uci -q show homeproxy 2>/dev/null | awk -F'[.=]' '/^homeproxy\.[^.=]+=/{idx++; if ($3=="routing_rule" && $2!="block_google_quic" && $2!="proxy_google_github_verify") {print idx-1; exit}}')"
+if [ -n "$first_rr_idx" ]; then
+	uci -q reorder "homeproxy.proxy_google_github_verify=${first_rr_idx}" 2>/dev/null || true
+	uci -q reorder "homeproxy.block_google_quic=${first_rr_idx}" 2>/dev/null || true
+fi
+
+first_dr_idx="$(uci -q show homeproxy 2>/dev/null | awk -F'[.=]' '/^homeproxy\.[^.=]+=/{idx++; if ($3=="dns_rule" && $2!="dns_google_github_verify") {print idx-1; exit}}')"
+if [ -n "$first_dr_idx" ]; then
+	uci -q reorder "homeproxy.dns_google_github_verify=${first_dr_idx}" 2>/dev/null || true
+fi
+
+uci -q commit homeproxy
+exit 0
