@@ -17,7 +17,9 @@ sanitize_output() {
 		-e 's/((vmess|vless|trojan|ss|ssr|hysteria|hysteria2|hy2|tuic|anytls|wireguard):\/\/)[^"'\''[:space:]]+/\1***NODE_REDACTED***/g' \
 		-e 's/("server"[[:space:]]*:[[:space:]]*")([^"]+)(")/\1***SERVER_REDACTED***\3/g' \
 		-e 's/(option[[:space:]]+(server|address|username|password|key|token|uuid|private_key)[[:space:]]+['\''"])([^'\''"]+)(['\''"])/\1***REDACTED***\4/g' \
-		-e 's/(list[[:space:]]+subscription_url[[:space:]]+['\''"])([^'\''"]+)(['\''"])/\1***SUB_URL_REDACTED***\3/g'
+		-e 's/(list[[:space:]]+subscription_url[[:space:]]+['\''"])([^'\''"]+)(['\''"])/\1***SUB_URL_REDACTED***\3/g' \
+		-e 's/(from[[:space:]]+)(https?:\/\/)[^"'\''[:space:],;}]+/\1\2***SUB_URL_REDACTED***/g' \
+		-e 's/([?&](sub|tak|token|key|auth|pass|secret|pwd)=)[^&"'\''[:space:],;}]+/\1***REDACTED***/g'
 }
 
 print_file_tail() {

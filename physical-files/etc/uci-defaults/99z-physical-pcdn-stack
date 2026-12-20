@@ -129,12 +129,16 @@ uci -q set dhcp.pcdn_box2.tag='pcdn'
 uci -q set dhcp.pcdn_box2.dns='1'
 
 # ==============================================================================
-# 3. DNS 三层解耦串联架构 (AdGuard Home :53 -> SmartDNS :653 / dnsmasq :5354)
+# 3. DNS 三层解耦串联架构 (AdGuard Home :53 -> dnsmasq :5354 -> HomeProxy :5333 -> SmartDNS :653)
 # ==============================================================================
-# 3.1 dnsmasq：仅负责 DHCPv4 与 .lan 本地反查，让出 53 端口
+# 3.1 dnsmasq：监听 5354 承接 AdGuardHome 上游、DHCPv4 与 .lan 反查；
+#     HomeProxy 启动时通过 /tmp/dnsmasq.d 动态注入 no-resolv + 127.0.0.1#5333 独占接管；
+#     HomeProxy 未启动时走 resolv.conf.auto 保底，防止刚刷机或关闭代理时断网。
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].port='5354'
-	uci -q set dhcp.@dnsmasq[0].noresolv='1'
+	uci -q set dhcp.@dnsmasq[0].noresolv='0'
+	uci -q set dhcp.@dnsmasq[0].resolvfile='/tmp/resolv.conf.d/resolv.conf.auto'
+	uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
 	uci -q set dhcp.@dnsmasq[0].dns_redirect='0'
 	uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
 	uci -q set dhcp.@dnsmasq[0].cachesize='1000'
@@ -142,7 +146,7 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 fi
 uci -q commit dhcp
 
-# 3.2 SmartDNS：统一缓存 (65536)、预取、乐观缓存与 5 条纯 IP 高速上游
+# 3.2 SmartDNS：统一缓存 (65536)、预取、乐观缓存与 5 条纯 IP 高速上游（关闭 tmpfs 无效持久化）
 if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].enabled='1'
 	uci -q set smartdns.@smartdns[0].port='653'
@@ -153,7 +157,7 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].speed_check_mode='ping,tcp:443,tcp:80'
 	uci -q set smartdns.@smartdns[0].response_mode='first-ping'
 	uci -q set smartdns.@smartdns[0].cache_size='65536'
-	uci -q set smartdns.@smartdns[0].cache_persist='1'
+	uci -q set smartdns.@smartdns[0].cache_persist='0'
 	uci -q set smartdns.@smartdns[0].prefetch_domain='1'
 	uci -q set smartdns.@smartdns[0].serve_expired='1'
 	uci -q set smartdns.@smartdns[0].rr_ttl_min='300'
@@ -179,17 +183,37 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q commit smartdns
 fi
 
-# 3.2.1 对齐物理主路由 HomeProxy 国内 DNS 端口 (物理机 SmartDNS 监听 :653，避免继承旁路由的 :6053 导致开启代理时国内解析超时)
+# 3.2.1 物理主路由 HomeProxy 专项调优：
+#   - 对齐国内 DNS 端口为 SmartDNS :653，锁定关闭 IPv6 代理 (红线约束)
+#   - 强制 PCDN (.137/.249) 与监控/NVR (.2/.10/.11/.27) 绕过透明代理，防止偷跑机场流量
+#   - 幂等补全订阅节点黑名单过滤词
 if uci -q get homeproxy.config >/dev/null 2>&1; then
 	uci -q set homeproxy.config.china_dns_server='udp://127.0.0.1:653'
+	uci -q set homeproxy.config.ipv6_support='0'
+	uci -q set homeproxy.control='homeproxy'
+	uci -q set homeproxy.control.lan_proxy_mode='except_listed'
+	uci -q del homeproxy.control.lan_direct_ipv4_ips 2>/dev/null || true
+	for ip in 192.168.1.2 192.168.1.10 192.168.1.11 192.168.1.27 192.168.1.137 192.168.1.249; do
+		uci -q add_list homeproxy.control.lan_direct_ipv4_ips="$ip"
+	done
+	if uci -q get homeproxy.subscription >/dev/null 2>&1; then
+		cur_kw="$(uci -q get homeproxy.subscription.filter_keywords 2>/dev/null || true)"
+		case "$cur_kw" in
+			*"订阅专用|官网|官方网站|只看到|失效"*) ;;
+			*) uci -q add_list homeproxy.subscription.filter_keywords='订阅专用|官网|官方网站|只看到|失效' ;;
+		esac
+	fi
 	uci -q commit homeproxy
 fi
 
-# 3.3 AdGuard Home：适配官方 ujail 非 root 权限与 /etc/adguardhome/adguardhome.yaml 路径，运行数据放入 /var (tmpfs 内存盘)
+# 3.3 AdGuard Home：仅保留 /etc/adguardhome/adguardhome.yaml（清理冗余 /etc/adguardhome.yaml），
+#     运行目录 /var/adguardhome 设为 0700 消除启动权限告警，并修正保留配置升级后的旧上游 127.0.0.1:653 -> 127.0.0.1:5354
 mkdir -p /etc/adguardhome /var/adguardhome
-if [ ! -f /etc/adguardhome/adguardhome.yaml ] && [ -f /etc/adguardhome.yaml ]; then
-	cp -f /etc/adguardhome.yaml /etc/adguardhome/adguardhome.yaml
+rm -f /etc/adguardhome.yaml 2>/dev/null || true
+if [ -f /etc/adguardhome/adguardhome.yaml ]; then
+	sed -i 's/127\.0\.0\.1:653/127.0.0.1:5354/g' /etc/adguardhome/adguardhome.yaml 2>/dev/null || true
 fi
+chmod 0700 /var/adguardhome 2>/dev/null || true
 if id adguardhome >/dev/null 2>&1; then
 	chown -R adguardhome:adguardhome /etc/adguardhome /var/adguardhome 2>/dev/null || true
 fi
