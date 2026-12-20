@@ -164,6 +164,7 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].max_reply_ip_num='2'
 	uci -q set smartdns.@smartdns[0].force_https_soa='1'
 	uci -q set smartdns.@smartdns[0].force_aaaa_soa='0'
+	uci -q set smartdns.@smartdns[0].log_size='128k'
 
 	while uci -q delete smartdns.@server[0]; do :; done
 	add_smartdns_srv() {
@@ -175,8 +176,6 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 		uci -q set "smartdns.${sec}.type=$3"
 		[ -n "${4:-}" ] && uci -q set "smartdns.${sec}.port=$4"
 	}
-	add_smartdns_srv "AliDNS-UDP" "223.5.5.5" "udp"
-	add_smartdns_srv "AliDNS-DoH" "https://223.5.5.5/dns-query" "https"
 	add_smartdns_srv "AliDNS-DoT" "223.5.5.5" "tls" "853"
 	add_smartdns_srv "DNSPod-UDP" "119.29.29.29" "udp"
 	add_smartdns_srv "ByteDance-UDP" "180.184.1.1" "udp"

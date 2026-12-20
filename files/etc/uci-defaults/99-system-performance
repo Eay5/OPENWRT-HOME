@@ -467,7 +467,7 @@ if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].rr_ttl_max='86400'
 	uci -q set smartdns.@smartdns[0].max_reply_ip_num='3'
 	uci -q set smartdns.@smartdns[0].log_level='warn'
-	uci -q set smartdns.@smartdns[0].log_size='128'
+	uci -q set smartdns.@smartdns[0].log_size='128k'
 	uci -q set smartdns.@smartdns[0].log_num='2'
 	uci -q set smartdns.@smartdns[0].seconddns_enabled='0'
 	uci -q del smartdns.@smartdns[0].seconddns_port 2>/dev/null || true
