@@ -8,8 +8,11 @@
         "todesk.net",
         "todesk.cc",
         "todesk.io",
+        "kylinlot.com",
         "uuyc.163.com",
         "uu.163.com",
+        "uuyc.netease.com",
+        "uuremote.com",
         "gv.163.com",
         "gameviewer.163.com",
         "gameviewer.cn",
@@ -21,7 +24,9 @@
       ],
       "domain_keyword": [
         "todesk",
+        "kylinlot",
         "uuyc",
+        "uuremote",
         "gameviewer"
       ]
     }
