@@ -169,7 +169,7 @@ jobs:
             python3-setuptools rsync swig unzip zlib1g-dev file wget curl jq pigz zstd \
             python3-pyelftools libpython3-dev ccache \
             libelf-dev pkg-config device-tree-compiler libgmp3-dev libmpc-dev libfuse-dev \
-            autoconf automake libtool cmake ninja-build meson python3-pip ${EXTRA_BPF_PKGS}
+            autoconf automake libtool cmake ninja-build meson python3-pip nodejs npm ${EXTRA_BPF_PKGS}
           sudo ln -sf "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}" /etc/localtime
           echo "${TZ:-Asia/Shanghai}" | sudo tee /etc/timezone >/dev/null
           sudo mkdir -p /workdir
@@ -450,7 +450,7 @@ jobs:
               ensure_config CONFIG_PACKAGE_liblzma y
               ensure_config CONFIG_PACKAGE_luci-app-smartdns y
               ensure_config CONFIG_PACKAGE_smartdns y
-              ensure_config CONFIG_PACKAGE_smartdns-ui n
+              ensure_config CONFIG_PACKAGE_smartdns-ui y
               ensure_config CONFIG_PACKAGE_nping y
               # 中文注释：启用 TLS 1.3 / AEAD / ChaCha20-Poly1305 / AES-GCM 硬件加密加速，提升 Sing-box 代理吞吐。
               ensure_config CONFIG_PACKAGE_kmod-crypto-aes y
@@ -480,6 +480,7 @@ jobs:
               grep -q '^CONFIG_PACKAGE_kmod-tcp-hybla=y' .config || { echo 'kmod-tcp-hybla was not enabled'; exit 1; }
               grep -q '^CONFIG_PACKAGE_kmod-tcp-scalable=y' .config || { echo 'kmod-tcp-scalable was not enabled'; exit 1; }
               grep -q '^CONFIG_PACKAGE_luci-app-smartdns=y' .config || { echo 'luci-app-smartdns was dropped during defconfig'; exit 1; }
+              grep -q '^CONFIG_PACKAGE_smartdns-ui=y' .config || { echo 'smartdns-ui was dropped during defconfig'; exit 1; }
               ;;
             lucky)
               echo "Reapplying forced package toggles for dedicated LUCKY build..."
