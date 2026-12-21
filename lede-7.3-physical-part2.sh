@@ -1,11 +1,11 @@
 #!/bin/bash
-# LEDE 6.18 x86 物理机版 (Intel/RTL 2.5G/5G/10G) 独立 Part 2 脚本
+# LEDE 7.3 x86 物理机版 (Intel/RTL 2.5G/5G/10G) 独立 Part 2 脚本
 set -euo pipefail
 
 target_default_ip="192.168.1.1"
 target_hostname="EAY-Core"
 
-echo "=== [LEDE 6.18 Physical Part 2] 应用物理机基础配置与多网口首启划分 ==="
+echo "=== [LEDE 7.3 Physical Part 2] 应用物理机基础配置与多网口首启划分 ==="
 
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='${target_hostname}'/g" package/base-files/files/bin/config_generate
@@ -62,4 +62,4 @@ exit 0
 BOARD_EOF
 chmod +x files/etc/board.d/99-default_network
 
-echo "LEDE 6.18 Physical Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."
+echo "LEDE 7.3 Physical Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

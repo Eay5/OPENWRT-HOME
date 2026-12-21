@@ -1,4 +1,4 @@
-name: Build 7.3 LEDE (LUCKY)
+name: Build 7.3 LEDE (HomeProxy)
 
 on:
   workflow_dispatch:
@@ -27,11 +27,11 @@ on:
         required: false
         default: "ubuntu-24.04"
   schedule:
-    - cron: "30 19 * * *" # 北京时间 03:30 (与 ImmortalWrt 02:40 错峰)
-    - cron: "30 1 * * *"  # 北京时间 09:30
-    - cron: "30 5 * * *"  # 北京时间 13:30
-    - cron: "30 7 * * *"  # 北京时间 15:30
-    - cron: "30 10 * * *" # 北京时间 18:30
+    - cron: "15 19 * * *" # 北京时间 03:15 (与 ImmortalWrt 02:15 错峰)
+    - cron: "15 1 * * *"  # 北京时间 09:15
+    - cron: "15 5 * * *"  # 北京时间 13:15
+    - cron: "15 7 * * *"  # 北京时间 15:15
+    - cron: "15 10 * * *" # 北京时间 18:15
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -61,11 +61,11 @@ jobs:
     with:
       runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
       enable_ssh: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true' }}
-      config_file: lede-6.18-lucky.config
-      diy_p1_sh: lede-6.18-lucky-part1.sh
-      diy_p2_sh: lede-6.18-lucky-part2.sh
-      config_sync_mode: lucky
-      firmware_artifact_prefix: LEDE-7.3-LUCKY
-      release_tag_prefix: "LEDE-LUCKY-"
-      release_title_template: "🌐 LEDE {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
+      config_file: lede-7.3.config
+      diy_p1_sh: lede-7.3-part1.sh
+      diy_p2_sh: lede-7.3-part2.sh
+      config_sync_mode: homeproxy
+      firmware_artifact_prefix: LEDE-7.3-HomeProxy
+      release_tag_prefix: "LEDE-HomeProxy-"
+      release_title_template: "🛡️ LEDE {{kernel}} [HomeProxy · 科学代理版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}

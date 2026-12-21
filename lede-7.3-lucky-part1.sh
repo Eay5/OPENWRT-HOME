@@ -1,5 +1,5 @@
 #!/bin/bash
-# LEDE 6.18 LUCKY 极简内网穿透版 独立 Part 1 脚本 (严格遵循 coolsnowwolf/lede 规范)
+# LEDE 7.3 LUCKY 极简内网穿透版 独立 Part 1 脚本 (严格遵循 coolsnowwolf/lede 规范)
 set -euo pipefail
 
 safe_git_clone() {
@@ -27,7 +27,7 @@ safe_git_clone() {
     return 1
 }
 
-echo "=== [LEDE 6.18 LUCKY Part 1] 更新 LEDE 官方 Feeds ==="
+echo "=== [LEDE 7.3 LUCKY Part 1] 更新 LEDE 官方 Feeds ==="
 sed -i '\|^src-git helloworld |d' feeds.conf.default 2>/dev/null || true
 cat feeds.conf.default
 ./scripts/feeds update -a
@@ -37,7 +37,7 @@ rm -rf package/homeproxy feeds/luci/applications/luci-app-homeproxy package/feed
 rm -rf package/smartdns package/luci-app-smartdns feeds/luci/applications/luci-app-smartdns package/feeds/luci/luci-app-smartdns 2>/dev/null || true
 rm -rf feeds/packages/net/sing-box package/feeds/packages/sing-box package/openwrt-honk package/honk 2>/dev/null || true
 
-echo "=== [LEDE 6.18 LUCKY Part 1] 同步 Argon 主题最新上游 ==="
+echo "=== [LEDE 7.3 LUCKY Part 1] 同步 Argon 主题最新上游 ==="
 rm -rf feeds/luci/themes/luci-theme-argon package/feeds/luci/luci-theme-argon package/lean/luci-theme-argon package/luci-theme-argon 2>/dev/null || true
 rm -rf package/luci-app-argon-config feeds/luci/applications/luci-app-argon-config package/feeds/luci/luci-app-argon-config 2>/dev/null || true
 safe_git_clone "https://github.com/jerrykuku/luci-theme-argon.git" "package/luci-theme-argon"
@@ -51,7 +51,7 @@ if [ -f "package/luci-theme-argon/Makefile" ]; then
     sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/luci-theme-argon/Makefile 2>/dev/null || true
 fi
 
-echo "=== [LEDE 6.18 LUCKY Part 1] 更新 Golang 并拉取 gdy666/luci-app-lucky ==="
+echo "=== [LEDE 7.3 LUCKY Part 1] 更新 Golang 并拉取 gdy666/luci-app-lucky ==="
 golang_branch="$(git ls-remote --heads https://github.com/sbwml/packages_lang_golang.git 2>/dev/null | grep -o 'refs/heads/[0-9]\+\.x' | sed 's#refs/heads/##' | sort -V | tail -n 1 || true)"
 golang_branch="${golang_branch:-27.x}"
 rm -rf feeds/packages/lang/golang package/feeds/packages/golang 2>/dev/null || true
@@ -80,4 +80,4 @@ if [ -n "${lucky_tag}" ]; then
     done
     echo "Lucky pinned: v${lucky_tag}"
 fi
-echo "=== [LEDE 6.18 LUCKY Part 1] 完成 ==="
+echo "=== [LEDE 7.3 LUCKY Part 1] 完成 ==="

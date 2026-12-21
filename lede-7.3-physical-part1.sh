@@ -1,9 +1,9 @@
 #!/bin/bash
-# LEDE 6.18 Physical 专属 Part 1：在标准 lede-6.18-part1.sh 基础上额外拉取 gdy666/luci-app-lucky 最新正式版
+# LEDE 7.3 Physical 专属 Part 1：在标准 lede-7.3-part1.sh 基础上额外拉取 gdy666/luci-app-lucky 最新正式版
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-bash "${script_dir}/lede-6.18-part1.sh"
+bash "${script_dir}/lede-7.3-part1.sh"
 
 safe_git_clone() {
     local repo_url="$1"
@@ -28,7 +28,7 @@ safe_git_clone() {
     return 1
 }
 
-echo "=== [LEDE 6.18 Physical Part 1] 拉取 gdy666/luci-app-lucky 最新官方源码 ==="
+echo "=== [LEDE 7.3 Physical Part 1] 拉取 gdy666/luci-app-lucky 最新官方源码 ==="
 rm -rf feeds/luci/applications/luci-app-lucky package/feeds/luci/luci-app-lucky 2>/dev/null || true
 rm -rf feeds/*/luci-app-lucky package/feeds/*/luci-app-lucky package/lucky 2>/dev/null || true
 safe_git_clone "https://github.com/gdy666/luci-app-lucky.git" "package/lucky"
@@ -51,4 +51,4 @@ if [ -n "${lucky_tag}" ]; then
     echo "Lucky pinned to upstream latest release: v${lucky_tag}"
 fi
 
-echo "LEDE 6.18 Physical Part 1 completed."
+echo "LEDE 7.3 Physical Part 1 completed."

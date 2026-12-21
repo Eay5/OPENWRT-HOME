@@ -1,12 +1,12 @@
 #!/bin/bash
-# LEDE 6.18 LUCKY 极简内网穿透版 独立 Part 2 脚本
+# LEDE 7.3 LUCKY 极简内网穿透版 独立 Part 2 脚本
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 target_default_ip="192.168.0.245"
 target_hostname="EAY-LUCKY"
 
-echo "=== [LEDE 6.18 LUCKY Part 2] 应用独立 Lucky 主机配置 ==="
+echo "=== [LEDE 7.3 LUCKY Part 2] 应用独立 Lucky 主机配置 ==="
 
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='${target_hostname}'/g" package/base-files/files/bin/config_generate
@@ -223,4 +223,4 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-lucky-appliance
 
-echo "LEDE 6.18 LUCKY Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."
+echo "LEDE 7.3 LUCKY Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

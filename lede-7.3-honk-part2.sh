@@ -1,11 +1,11 @@
 #!/bin/bash
-# LEDE 6.18 HONK (eBPF) 版 独立 Part 2 脚本
+# LEDE 7.3 HONK (eBPF) 版 独立 Part 2 脚本
 set -euo pipefail
 
 target_default_ip="192.168.0.233"
 target_hostname="EAY-HONK"
 
-echo "=== [LEDE 6.18 HONK Part 2] 应用基础系统与 HONK eBPF 专属调优 ==="
+echo "=== [LEDE 7.3 HONK Part 2] 应用基础系统与 HONK eBPF 专属调优 ==="
 
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='${target_hostname}'/g" package/base-files/files/bin/config_generate
@@ -194,4 +194,4 @@ for ctrl_path in package/openwrt-honk/honk/files/control.sh package/openwrt-honk
     fi
 done
 
-echo "LEDE 6.18 HONK Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."
+echo "LEDE 7.3 HONK Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

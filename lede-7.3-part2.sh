@@ -1,11 +1,11 @@
 #!/bin/bash
-# LEDE 6.18 HomeProxy VM 版 独立 Part 2 脚本
+# LEDE 7.3 HomeProxy VM 版 独立 Part 2 脚本
 set -euo pipefail
 
 target_default_ip="192.168.0.233"
 target_hostname="EAY-Proxy"
 
-echo "=== [LEDE 6.18 HomeProxy Part 2] 应用基础系统配置 ==="
+echo "=== [LEDE 7.3 HomeProxy Part 2] 应用基础系统配置 ==="
 
 sed -i "s/192\\.168\\.1\\.1/${target_default_ip}/g" package/base-files/files/bin/config_generate
 sed -i "s/hostname='OpenWrt'/hostname='${target_hostname}'/g" package/base-files/files/bin/config_generate
@@ -28,4 +28,4 @@ sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/M
 sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" feeds/luci/modules/luci-base/root/etc/config/luci 2>/dev/null || true
 sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" package/feeds/luci/luci-base/root/etc/config/luci 2>/dev/null || true
 
-echo "LEDE 6.18 HomeProxy Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."
+echo "LEDE 7.3 HomeProxy Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

@@ -1,5 +1,5 @@
 #!/bin/bash
-# LEDE 6.18 (HomeProxy / Physical) 独立 Part 1 脚本 (严格遵循 coolsnowwolf/lede 规范)
+# LEDE 7.3 HONK (eBPF) 独立 Part 1 脚本 (严格遵循 coolsnowwolf/lede 规范)
 set -euo pipefail
 
 safe_git_clone() {
@@ -27,12 +27,12 @@ safe_git_clone() {
     return 1
 }
 
-echo "=== [LEDE 6.18 Part 1] 更新 LEDE 官方 Feeds ==="
+echo "=== [LEDE 7.3 HONK Part 1] 更新 LEDE 官方 Feeds ==="
 sed -i '\|^src-git helloworld |d' feeds.conf.default 2>/dev/null || true
 cat feeds.conf.default
 ./scripts/feeds update -a
 
-echo "=== [LEDE 6.18 Part 1] 同步 Argon 主题最新上游 ==="
+echo "=== [LEDE 7.3 HONK Part 1] 同步 Argon 主题最新上游 ==="
 rm -rf feeds/luci/themes/luci-theme-argon package/feeds/luci/luci-theme-argon package/lean/luci-theme-argon package/luci-theme-argon 2>/dev/null || true
 rm -rf package/luci-app-argon-config feeds/luci/applications/luci-app-argon-config package/feeds/luci/luci-app-argon-config 2>/dev/null || true
 safe_git_clone "https://github.com/jerrykuku/luci-theme-argon.git" "package/luci-theme-argon"
@@ -44,80 +44,22 @@ if [ -f "package/luci-theme-argon/Makefile" ]; then
     sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${argon_ver}/g" package/luci-theme-argon/Makefile
     sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/luci-theme-argon/Makefile 2>/dev/null || true
     sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/luci-theme-argon/Makefile 2>/dev/null || true
-    echo "Argon theme synced: v${argon_ver}"
 fi
 
-echo "=== [LEDE 6.18 Part 1] 拉取并定制 HomeProxy (ImmortalWrt 上游) ==="
-rm -rf feeds/luci/applications/luci-app-homeproxy package/feeds/luci/luci-app-homeproxy package/homeproxy 2>/dev/null || true
-safe_git_clone "https://github.com/immortalwrt/homeproxy.git" "package/homeproxy"
-if [ -f package/homeproxy/Makefile ]; then
-    sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|g' package/homeproxy/Makefile 2>/dev/null || true
-    if ! grep -q 'ucode-mod-math' package/homeproxy/Makefile; then
-        sed -i 's/+ucode-mod-digest.*$/+ucode-mod-digest \\\n\t+ucode-mod-math/' package/homeproxy/Makefile 2>/dev/null || true
-    fi
-    sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/homeproxy/Makefile 2>/dev/null || true
-    sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/homeproxy/Makefile 2>/dev/null || true
-fi
+echo "=== [LEDE 7.3 HONK Part 1] 拉取 kenzok8/openwrt-honk (eBPF) ==="
+rm -rf package/openwrt-honk package/honk feeds/luci/applications/luci-app-honk package/feeds/*/luci-app-honk 2>/dev/null || true
+safe_git_clone "https://github.com/kenzok8/openwrt-honk.git" "package/openwrt-honk" "main"
+find package/openwrt-honk -type f -name "Makefile" | while read -r mk; do
+    sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' "$mk" 2>/dev/null || true
+    sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' "$mk" 2>/dev/null || true
+done
 
-python3 - << 'PYEOF'
-import os, re
+# 清理非 HONK 所需代理包
+rm -rf package/homeproxy feeds/luci/applications/luci-app-homeproxy package/feeds/luci/luci-app-homeproxy 2>/dev/null || true
+rm -rf feeds/packages/net/sing-box package/feeds/packages/sing-box 2>/dev/null || true
+rm -rf package/lucky feeds/luci/applications/luci-app-lucky package/feeds/luci/luci-app-lucky 2>/dev/null || true
 
-hp_dir = "package/homeproxy"
-gen_client = os.path.join(hp_dir, "root/etc/homeproxy/scripts/generate_client.uc")
-if os.path.isfile(gen_client):
-    with open(gen_client, "r", encoding="utf-8") as f:
-        content = f.read()
-    content = re.sub(r"^\s*sniff_override_destination.*?\n", "", content, flags=re.MULTILINE)
-    doh_bootstrap_code = '''\
-\tlet server_host = server_addr.hostname;
-\tlet parsed_tls = null;
-\tconst doh_bootstraps = {
-\t\t'dns.google': '8.8.8.8',
-\t\t'cloudflare-dns.com': '1.1.1.1',
-\t\t'dns.cloudflare.com': '1.1.1.1',
-\t\t'dns.quad9.net': '9.9.9.9',
-\t\t'dns9.quad9.net': '9.9.9.9',
-\t\t'doh.opendns.com': '208.67.222.222',
-\t\t'familyshield.opendns.com': '208.67.222.123'
-\t};
-\tif (doh_bootstraps[server_host]) {
-\t\tparsed_tls = {
-\t\t\tenabled: true,
-\t\t\tserver_name: server_host
-\t\t};
-\t\tserver_host = doh_bootstraps[server_host];
-\t}
-
-\treturn {
-\t\ttype: server_addr.protocol,
-\t\tserver: server_host,
-\t\tserver_port: strToInt(server_addr.port),
-\t\tpath: (server_addr.pathname !== '/') ? server_addr.pathname : null,
-\t\ttls: parsed_tls
-\t}'''
-    old_parse_return = '''\treturn {
-\t\ttype: server_addr.protocol,
-\t\tserver: server_addr.hostname,
-\t\tserver_port: strToInt(server_addr.port),
-\t\tpath: (server_addr.pathname !== '/') ? server_addr.pathname : null,
-\t}'''
-    if old_parse_return in content:
-        content = content.replace(old_parse_return, doh_bootstrap_code, 1)
-    with open(gen_client, "w", encoding="utf-8") as f:
-        f.write(content)
-
-def_config = os.path.join(hp_dir, "root/etc/config/homeproxy")
-if os.path.isfile(def_config):
-    with open(def_config, "r", encoding="utf-8") as f:
-        content = f.read()
-    content = re.sub(r"option ipv6_support '1'", "option ipv6_support '0'", content)
-    content = re.sub(r"option dns_server '8.8.8.8'", "option dns_server 'https://8.8.8.8/dns-query'", content)
-    with open(def_config, "w", encoding="utf-8") as f:
-        f.write(content)
-print("Patched HomeProxy for LEDE 6.18.")
-PYEOF
-
-echo "=== [LEDE 6.18 Part 1] 同步 SmartDNS (PikuZheng 增强上游) ==="
+echo "=== [LEDE 7.3 HONK Part 1] 同步 SmartDNS (PikuZheng 增强上游) ==="
 rm -rf feeds/luci/applications/luci-app-smartdns package/feeds/luci/luci-app-smartdns 2>/dev/null || true
 rm -rf feeds/packages/net/smartdns package/feeds/packages/smartdns package/smartdns package/luci-app-smartdns 2>/dev/null || true
 safe_git_clone "https://github.com/pymumu/openwrt-smartdns.git" "package/smartdns"
@@ -140,9 +82,8 @@ sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/smartdns/Make
 sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
-echo "SmartDNS pinned: ${smartdns_ver} (${smartdns_commit:0:8})"
 
-echo "=== [LEDE 6.18 Part 1] 更新 Golang 与 Sing-box 至最新稳定版 ==="
+echo "=== [LEDE 7.3 HONK Part 1] 更新 Golang 与 v2ray-geodata ==="
 golang_branch="$(git ls-remote --heads https://github.com/sbwml/packages_lang_golang.git 2>/dev/null | grep -o 'refs/heads/[0-9]\+\.x' | sed 's#refs/heads/##' | sort -V | tail -n 1 || true)"
 golang_branch="${golang_branch:-27.x}"
 rm -rf feeds/packages/lang/golang package/feeds/packages/golang 2>/dev/null || true
@@ -157,16 +98,14 @@ for mk in feeds/packages/lang/golang/golang-package.mk feeds/packages/lang/golan
     fi
 done
 
-singbox_tag="$(git ls-remote --tags --refs https://github.com/SagerNet/sing-box.git 2>/dev/null | grep -oE 'refs/tags/v[0-9]+\.[0-9]+(\.[0-9]+)?$' | sed 's#refs/tags/v##' | sort -V | tail -n 1 || true)"
-singbox_tag="${singbox_tag:-1.13.19}"
-for singbox_mk in feeds/packages/net/sing-box/Makefile package/feeds/packages/sing-box/Makefile; do
-    if [ -f "$singbox_mk" ]; then
-        sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${singbox_tag}/g" "$singbox_mk"
-        sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=1/g" "$singbox_mk" 2>/dev/null || true
-        sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' "$singbox_mk"
-        sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' "$singbox_mk" 2>/dev/null || true
-        sed -i '/GO_PKG_BUILD_VARS/ s/$/ GOEXPERIMENT=none GOAMD64=v2/' "$singbox_mk" 2>/dev/null || true
+v2_geoip_tag="$(git ls-remote --tags --refs https://github.com/v2fly/geoip.git 2>/dev/null | grep -oE 'refs/tags/[0-9]{8,}$' | sed 's#refs/tags/##' | sort -V | tail -n 1 || true)"
+v2_geosite_tag="$(git ls-remote --tags --refs https://github.com/v2fly/domain-list-community.git 2>/dev/null | grep -oE 'refs/tags/[0-9]{8,}$' | sed 's#refs/tags/##' | sort -V | tail -n 1 || true)"
+for v2geo_mk in feeds/packages/net/v2ray-geodata/Makefile package/feeds/packages/v2ray-geodata/Makefile; do
+    if [ -f "$v2geo_mk" ]; then
+        [ -n "${v2_geoip_tag}" ] && sed -i "s/^GEOIP_VER:=.*/GEOIP_VER:=${v2_geoip_tag}/g" "$v2geo_mk" 2>/dev/null || true
+        [ -n "${v2_geosite_tag}" ] && sed -i "s/^GEOSITE_VER:=.*/GEOSITE_VER:=${v2_geosite_tag}/g" "$v2geo_mk" 2>/dev/null || true
+        sed -i 's/^[[:space:]]*HASH:=.*/  HASH:=skip/g' "$v2geo_mk" 2>/dev/null || true
+        sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' "$v2geo_mk" 2>/dev/null || true
     fi
 done
-echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v2)"
-echo "=== [LEDE 6.18 Part 1] 完成 ==="
+echo "=== [LEDE 7.3 HONK Part 1] 完成 ==="
