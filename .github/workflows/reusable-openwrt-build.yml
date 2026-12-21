@@ -542,6 +542,16 @@ jobs:
               ensure_config CONFIG_PACKAGE_miniupnpd n
               ensure_config CONFIG_PACKAGE_luci-app-upnp n
               ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn n
+              ensure_config CONFIG_PACKAGE_luci-app-ddns n
+              ensure_config CONFIG_PACKAGE_luci-i18n-ddns-zh-cn n
+              ensure_config CONFIG_PACKAGE_ddns-scripts n
+              ensure_config CONFIG_PACKAGE_luci-app-vlmcsd n
+              ensure_config CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn n
+              ensure_config CONFIG_PACKAGE_vlmcsd n
+              ensure_config CONFIG_PACKAGE_luci-app-vsftpd n
+              ensure_config CONFIG_PACKAGE_luci-i18n-vsftpd-zh-cn n
+              ensure_config CONFIG_PACKAGE_vsftpd n
+              ensure_config CONFIG_PACKAGE_vsftpd-alt n
               ensure_config CONFIG_LUCI_LANG_zh_Hans y
               ensure_config CONFIG_LUCI_LANG_zh_CN y
               ensure_config CONFIG_PACKAGE_luci-i18n-base-zh-cn y
@@ -583,6 +593,9 @@ jobs:
               ! grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config || { echo 'luci-app-upnp was unexpectedly enabled'; exit 1; }
               ! grep -q '^CONFIG_PACKAGE_miniupnpd=y' .config || { echo 'miniupnpd was unexpectedly enabled'; exit 1; }
               ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol was unexpectedly enabled'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_luci-app-ddns=y' .config || { echo 'luci-app-ddns was unexpectedly enabled'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_luci-app-vlmcsd=y' .config || { echo 'luci-app-vlmcsd was unexpectedly enabled'; exit 1; }
+              ! grep -q '^CONFIG_PACKAGE_luci-app-vsftpd=y' .config || { echo 'luci-app-vsftpd was unexpectedly enabled'; exit 1; }
               ;;
             honk)
               echo "Reapplying forced package toggles for HONK (eBPF) build..."
