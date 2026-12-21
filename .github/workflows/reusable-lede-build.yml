@@ -233,8 +233,9 @@ jobs:
           cd openwrt
           ./scripts/feeds install -a
 
-          # 清理与本地 package/ 覆盖包同名的 feed 软链接，确保 100% 编译 Part 1 拉取的最新版本
+          # 清理与本地 package/ 覆盖包同名的 feed 软链接，并移除 Design 主题避免覆盖 Argon
           rm -rf package/feeds/luci/luci-theme-argon package/feeds/luci/luci-app-argon-config 2>/dev/null || true
+          rm -rf package/feeds/luci/luci-theme-design package/feeds/luci/luci-app-design-config feeds/luci/themes/luci-theme-design feeds/luci/applications/luci-app-design-config 2>/dev/null || true
           [ -d "package/homeproxy" ] && rm -rf package/feeds/luci/luci-app-homeproxy package/feeds/*/luci-app-homeproxy 2>/dev/null || true
           [ -d "package/smartdns" ] && rm -rf package/feeds/packages/smartdns package/feeds/luci/luci-app-smartdns package/feeds/*/smartdns package/feeds/*/luci-app-smartdns 2>/dev/null || true
           [ -d "package/lucky" ] && rm -rf package/feeds/packages/lucky package/feeds/luci/luci-app-lucky package/feeds/*/lucky package/feeds/*/luci-app-lucky 2>/dev/null || true
@@ -255,6 +256,12 @@ jobs:
             sed -i 's/DEPENDS:=+kmod-libphy +kmod-hwmon-core$/DEPENDS:=+kmod-libphy +kmod-hwmon-core +(LINUX_6_18||LINUX_7_3):kmod-phy-package/' package/kernel/linux/modules/netdevices.mk
           fi
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
+          # 彻底清除 LEDE 默认的 Design 主题绑定，强制默认主题为 Argon
+          sed -i 's/luci-theme-design/luci-theme-argon/g' feeds/luci/collections/luci/Makefile package/lean/default-settings/files/zzz-default-settings 2>/dev/null || true
+          sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile package/lean/default-settings/files/zzz-default-settings 2>/dev/null || true
+          sed -i "s|/luci-static/design|/luci-static/argon|g" package/lean/default-settings/files/zzz-default-settings 2>/dev/null || true
+          mkdir -p files/etc/uci-defaults
+          printf '#!/bin/sh\nuci set luci.main.mediaurlbase=/luci-static/argon\nuci commit luci\nexit 0\n' > files/etc/uci-defaults/99-default-argon-theme
           chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
 
       - name: Sync config
@@ -285,6 +292,11 @@ jobs:
           ensure_config CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn y
           ensure_config CONFIG_PACKAGE_luci-compat y
           ensure_config CONFIG_PACKAGE_luci-theme-argon y
+          ensure_config CONFIG_PACKAGE_luci-theme-design n
+          ensure_config CONFIG_PACKAGE_luci-app-design-config n
+          ensure_config CONFIG_PACKAGE_luci-i18n-design-config-zh-cn n
+          ensure_config CONFIG_PACKAGE_luci-app-ddns n
+          ensure_config CONFIG_PACKAGE_ddns-scripts n
           ensure_config CONFIG_PACKAGE_luci-app-turboacc n
           ensure_config CONFIG_PACKAGE_luci-app-wol n
           ensure_config CONFIG_PACKAGE_etherwake n

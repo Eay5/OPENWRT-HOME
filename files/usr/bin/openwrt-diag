@@ -111,10 +111,11 @@ collect_report() {
 
 	# 0.4 HomeProxy 运行时 dnsmasq 分流防泄露检查
 	if [ -n "$(pidof sing-box 2>/dev/null)" ] && [ -n "$(pidof dnsmasq 2>/dev/null)" ]; then
-		if logread 2>/dev/null | grep 'dnsmasq\[' | grep -q '127\.0\.0\.1#5333'; then
+		if logread 2>/dev/null | grep 'dnsmasq\[' | grep -q '127\.0\.0\.1#5333' || \
+		   (grep -q 'conf-dir=/tmp/dnsmasq\.d' /var/etc/dnsmasq.conf* 2>/dev/null && grep -q '127\.0\.0\.1#5333' /tmp/dnsmasq.d/dnsmasq-homeproxy.d/redirect-dns.conf 2>/dev/null); then
 			echo "✅ [DNS 分流链路] dnsmasq 已正确接管转发至 HomeProxy (127.0.0.1#5333)"
 		else
-			echo "🔴 [DNS 绕过告警] sing-box 运行中，但 dnsmasq 日志未见 127.0.0.1#5333！请检查 dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'"
+			echo "🔴 [DNS 绕过告警] sing-box 运行中，但 dnsmasq 未配置转发至 127.0.0.1#5333！请检查 dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'"
 		fi
 	fi
 
@@ -514,12 +515,24 @@ collect_report() {
 		vn_if=""
 		[ -d /sys/class/net/pppoe-wan ] && vn_if="pppoe-wan"
 		echo "--- 历史流量高峰时段 (vnstat 近 24 小时 & 近 7 天) ---"
+		vn_v2=0
+		vnstat --version 2>&1 | grep -qE 'vnStat 2\.' && vn_v2=1
 		if [ -n "$vn_if" ]; then
-			vnstat -i "$vn_if" -h 24 2>/dev/null || vnstat -i "$vn_if" -h 2>/dev/null || true
-			vnstat -i "$vn_if" -d 7 2>/dev/null || vnstat -i "$vn_if" -d 2>/dev/null || true
+			if [ "$vn_v2" = "1" ]; then
+				vnstat -i "$vn_if" -h 24 2>/dev/null || true
+				vnstat -i "$vn_if" -d 7 2>/dev/null || true
+			else
+				vnstat -i "$vn_if" -h 2>/dev/null || true
+				vnstat -i "$vn_if" -d 2>/dev/null || true
+			fi
 		else
-			vnstat -h 24 2>/dev/null || vnstat -h 2>/dev/null || true
-			vnstat -d 7 2>/dev/null || vnstat -d 2>/dev/null || true
+			if [ "$vn_v2" = "1" ]; then
+				vnstat -h 24 2>/dev/null || true
+				vnstat -d 7 2>/dev/null || true
+			else
+				vnstat -h 2>/dev/null || true
+				vnstat -d 2>/dev/null || true
+			fi
 		fi
 	fi
 

@@ -103,8 +103,45 @@ if os.path.isfile(gen_client):
 \t}'''
     if old_parse_return in content:
         content = content.replace(old_parse_return, doh_bootstrap_code, 1)
+
+    # 修复 sing-box 1.14+ 将 dns.rules 中的 strategy 和 geoip-cn 地址过滤字段升级为 FATAL 导致崩溃循环的问题
+    content = re.sub(
+        r"(\t\tpush\(config\.dns\.rules,\s*\{\s*rule_set:\s*'geosite-cn',\s*action:\s*'route',\s*server:\s*'china-dns'),\s*strategy:\s*'prefer_ipv6'(\s*\}\);)",
+        r"\1\2",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(
+        r"\n\t\tpush\(config\.dns\.rules,\s*\{\s*type:\s*'logical',\s*mode:\s*'and',\s*rules:\s*\[\s*\{\s*rule_set:\s*'geosite-noncn',\s*invert:\s*true\s*\},\s*\{\s*rule_set:\s*'geoip-cn'\s*\}\s*\],\s*action:\s*'route',\s*server:\s*'china-dns'(?:,\s*strategy:\s*'prefer_ipv6')?\s*\}\);",
+        "",
+        content,
+        flags=re.S,
+    )
+    content = re.sub(r"\t\t\tstrategy:\s*cfg\.domain_strategy,\n", "", content)
+
+    # 在 bypass_mainland_china 等非 custom 模式下默认注入 QUIC 阻断规则，防止 Google/Antigravity 验证打转
+    sniff_anchor = "\t\t{\n\t\t\taction: 'sniff'\n\t\t}\n\t],"
+    quic_inject = "\t\t{\n\t\t\taction: 'sniff'\n\t\t},\n\t\t{\n\t\t\tprotocol: 'quic',\n\t\t\taction: 'reject'\n\t\t}\n\t],"
+    if "protocol: 'quic'" not in content and sniff_anchor in content:
+        content = content.replace(sniff_anchor, quic_inject, 1)
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
+    print("Patched HomeProxy generate_client.uc (DoH Anycast + sing-box 1.14+ DNS compat + QUIC reject).")
+
+init_hp = os.path.join(hp_dir, "root/etc/init.d/homeproxy")
+if os.path.isfile(init_hp):
+    with open(init_hp, "r", encoding="utf-8") as f:
+        icontent = f.read()
+    if "GOMEMLIMIT=" not in icontent:
+        icontent = re.sub(
+            r"(procd_set_param command \"\$PROG\" run --config \"\$RUN_DIR/sing-box-c\.json\")",
+            r'\1\n\tprocd_set_param env GOMEMLIMIT=512MiB GOGC=50',
+            icontent,
+            count=1,
+        )
+        with open(init_hp, "w", encoding="utf-8") as f:
+            f.write(icontent)
 
 def_config = os.path.join(hp_dir, "root/etc/config/homeproxy")
 if os.path.isfile(def_config):
