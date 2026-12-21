@@ -62,10 +62,11 @@ env:
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
-  CCACHE_MAXSIZE: 1.5G
+  CCACHE_MAXSIZE: 2.5G
   CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
   CCACHE_NOHASHDIR: "true"
   CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
+  GOCACHE: ${{ github.workspace }}/openwrt/.gocache
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
 
@@ -87,13 +88,19 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          echo "=== 1. Parallelizing disk cleanup, 6G Swap, and apt update ==="
+          echo "=== 1. Parallelizing conditional disk cleanup, 6G Swap, and apt update ==="
           (
-            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache \
-              /usr/local/share/powershell /usr/share/swift /opt/microsoft /usr/lib/jvm
-            sudo systemctl stop docker 2>/dev/null || true
-            sudo rm -rf /var/lib/docker 2>/dev/null || true
-            sudo apt-get clean 2>/dev/null || true
+            avail_gb=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
+            if [ "${avail_gb:-0}" -lt 45 ]; then
+              echo "Disk space low (${avail_gb}G < 45G), freeing space..."
+              sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache \
+                /usr/local/share/powershell /usr/share/swift /opt/microsoft /usr/lib/jvm
+              sudo systemctl stop docker 2>/dev/null || true
+              sudo rm -rf /var/lib/docker 2>/dev/null || true
+              sudo apt-get clean 2>/dev/null || true
+            else
+              echo "⚡ Disk space sufficient (${avail_gb}G >= 45G), skipping slow disk cleanup."
+            fi
           ) &
           pid_clean=$!
 
@@ -144,13 +151,16 @@ jobs:
         run: |
           cd openwrt
           rm -rf staging_dir build_dir bin tmp
-          mkdir -p dl bin staging_dir build_dir .ccache
+          mkdir -p dl bin staging_dir build_dir .ccache .gocache
 
       - name: Set cache scopes
         id: cache_scope
         run: |
           echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
-          echo "ccache_scope=$(date +%G%V)" >> "$GITHUB_OUTPUT"
+          echo "ccache_scope=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          tc_hash="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain 2>/dev/null | sha256sum | cut -c1-16)"
+          echo "toolchain_hash=${tc_hash:-default}" >> "$GITHUB_OUTPUT"
+          echo "Toolchain cache hash: ${tc_hash:-default}"
 
       - name: Restore download cache
         id: restore_dl_cache
@@ -168,16 +178,38 @@ jobs:
           dl_before="$(find openwrt/dl -type f 2>/dev/null | wc -l)"
           echo "DL_COUNT_BEFORE=${dl_before}" >> "$GITHUB_ENV"
 
+      - name: Restore shared toolchain cache
+        id: restore_toolchain_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+          key: ${{ runner.os }}-lede-toolchain-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}
+
       - name: Restore ccache
         id: restore_ccache
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
+            ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
             ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-
             ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-lede-ccache-
+
+      - name: Restore Go build cache
+        id: restore_gocache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/.gocache
+          key: ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          restore-keys: |
+            ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
+            ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-
+            ${{ runner.os }}-lede-gocache-
 
       - name: Configure ccache
         run: |
@@ -271,8 +303,14 @@ jobs:
               ensure_config CONFIG_PACKAGE_smartdns-ui n
               ensure_config CONFIG_PACKAGE_luci-app-smartdns y
               ensure_config CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn y
-              ensure_config CONFIG_PACKAGE_luci-app-upnp y
-              ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn y
+              if [ "${CONFIG_SYNC_MODE}" = "physical" ]; then
+                ensure_config CONFIG_PACKAGE_luci-app-upnp y
+                ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn y
+              else
+                ensure_config CONFIG_PACKAGE_miniupnpd n
+                ensure_config CONFIG_PACKAGE_luci-app-upnp n
+                ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn n
+              fi
               ensure_config CONFIG_PACKAGE_kmod-tun y
               ensure_config CONFIG_PACKAGE_kmod-tcp-bbr y
               ensure_config CONFIG_PACKAGE_kmod-tcp-hybla y
@@ -358,10 +396,14 @@ jobs:
           set -o pipefail
           cd openwrt
           JOBS="$(nproc)"
+          if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
+            echo "⚡ Toolchain cache hit! Refreshing staging stamps newer than .config..."
+            find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
+          fi
           echo "Starting LEDE 7.3 (${CONFIG_SYNC_MODE}) build with -j${JOBS} (fallback: make V=s -j1)..."
-          if make -j"${JOBS}" 2>&1 | tee build.log; then
+          if make -j"${JOBS}" GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee build.log; then
             echo "Build succeeded"
-          elif make V=s -j1 2>&1 | tee -a build.log; then
+          elif make V=s -j1 GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee -a build.log; then
             echo "Single-thread retry succeeded"
           else
             tail -n 80 build.log 2>/dev/null || true
@@ -401,12 +443,29 @@ jobs:
           path: openwrt/dl
           key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
 
+      - name: Save shared toolchain cache
+        if: success() && steps.restore_toolchain_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+          key: ${{ steps.restore_toolchain_cache.outputs.cache-primary-key }}
+
       - name: Save ccache
         if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/.ccache
           key: ${{ steps.restore_ccache.outputs.cache-primary-key }}
+
+      - name: Save Go build cache
+        if: always() && !cancelled() && steps.restore_gocache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/.gocache
+          key: ${{ steps.restore_gocache.outputs.cache-primary-key }}
 
       - name: Get exact kernel version
         if: env.status == 'success'
