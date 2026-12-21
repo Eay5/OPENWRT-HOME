@@ -1,4 +1,4 @@
-name: Reusable LEDE 6.18 Build
+name: Reusable LEDE 7.3 Build
 
 on:
   workflow_call:
@@ -54,7 +54,7 @@ env:
   DIY_P1_SH: ${{ inputs.diy_p1_sh }}
   DIY_P2_SH: ${{ inputs.diy_p2_sh }}
   CONFIG_SYNC_MODE: ${{ inputs.config_sync_mode }}
-  KERNEL_SERIES: "6.18"
+  KERNEL_SERIES: "7.3"
   FIRMWARE_PREFIX: ${{ inputs.firmware_artifact_prefix }}
   RELEASE_TAG_PREFIX: ${{ inputs.release_tag_prefix }}
   RELEASE_TITLE_TEMPLATE: ${{ inputs.release_title_template }}
@@ -218,6 +218,10 @@ jobs:
           cp -f "$CONFIG_FILE" openwrt/.config
           chmod +x "$DIY_P2_SH"
           cd openwrt
+          # 修复 LEDE 上游 netdevices.mk 在 Linux 7.3 下遗漏 kmod-phy-realtek 对 kmod-phy-package 的依赖
+          if [ -f package/kernel/linux/modules/netdevices.mk ]; then
+            sed -i 's/DEPENDS:=+kmod-libphy +kmod-hwmon-core$/DEPENDS:=+kmod-libphy +kmod-hwmon-core +(LINUX_6_18||LINUX_7_3):kmod-phy-package/' package/kernel/linux/modules/netdevices.mk
+          fi
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
 
@@ -234,12 +238,12 @@ jobs:
 
           make defconfig
 
-          # 通用 LEDE 6.18 底座开关
+          # 通用 LEDE 7.3 底座开关（通过 LEDE 官方 CONFIG_TESTING_KERNEL=y 启用主线 Linux 7.3 内核）
           ensure_config CONFIG_DEVEL y
           ensure_config CONFIG_CCACHE y
           ensure_config CONFIG_TARGET_OPTIONS y
           ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
-          ensure_config CONFIG_TESTING_KERNEL n
+          ensure_config CONFIG_TESTING_KERNEL y
           ensure_config CONFIG_USE_APK n
           ensure_config CONFIG_PACKAGE_opkg y
           ensure_config CONFIG_LUCI_LANG_zh_Hans y
@@ -322,6 +326,7 @@ jobs:
               ;;
           esac
 
+          grep -q '^CONFIG_TESTING_KERNEL=y' .config || { echo 'CONFIG_TESTING_KERNEL was dropped'; exit 1; }
           grep -q '^CONFIG_CCACHE=y' .config || { echo 'CONFIG_CCACHE was dropped'; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol unexpectedly enabled'; exit 1; }
 
@@ -353,7 +358,7 @@ jobs:
           set -o pipefail
           cd openwrt
           JOBS="$(nproc)"
-          echo "Starting LEDE 6.18 (${CONFIG_SYNC_MODE}) build with -j${JOBS} (fallback: make V=s -j1)..."
+          echo "Starting LEDE 7.3 (${CONFIG_SYNC_MODE}) build with -j${JOBS} (fallback: make V=s -j1)..."
           if make -j"${JOBS}" 2>&1 | tee build.log; then
             echo "Build succeeded"
           elif make V=s -j1 2>&1 | tee -a build.log; then

@@ -1,4 +1,4 @@
-name: Build ALL 6.18 LEDE Firmwares
+name: Build ALL 7.3 LEDE Firmwares
 
 on:
   workflow_dispatch:
@@ -71,7 +71,7 @@ jobs:
       diy_p1_sh: lede-6.18-part1.sh
       diy_p2_sh: lede-6.18-part2.sh
       config_sync_mode: homeproxy
-      firmware_artifact_prefix: LEDE-6.18-HomeProxy
+      firmware_artifact_prefix: LEDE-7.3-HomeProxy
       release_tag_prefix: "LEDE-HomeProxy-"
       release_title_template: "🛡️ LEDE {{kernel}} [HomeProxy · 科学代理版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
@@ -91,7 +91,7 @@ jobs:
       diy_p1_sh: lede-6.18-honk-part1.sh
       diy_p2_sh: lede-6.18-honk-part2.sh
       config_sync_mode: honk
-      firmware_artifact_prefix: LEDE-6.18-HONK
+      firmware_artifact_prefix: LEDE-7.3-HONK
       release_tag_prefix: "LEDE-HONK-"
       release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
@@ -111,7 +111,7 @@ jobs:
       diy_p1_sh: lede-6.18-lucky-part1.sh
       diy_p2_sh: lede-6.18-lucky-part2.sh
       config_sync_mode: lucky
-      firmware_artifact_prefix: LEDE-6.18-LUCKY
+      firmware_artifact_prefix: LEDE-7.3-LUCKY
       release_tag_prefix: "LEDE-LUCKY-"
       release_title_template: "🌐 LEDE {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
@@ -131,7 +131,7 @@ jobs:
       diy_p1_sh: lede-6.18-physical-part1.sh
       diy_p2_sh: lede-6.18-physical-part2.sh
       config_sync_mode: physical
-      firmware_artifact_prefix: LEDE-6.18-Physical-2.5G
+      firmware_artifact_prefix: LEDE-7.3-Physical-2.5G
       release_tag_prefix: "LEDE-Physical-"
       release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
