@@ -74,7 +74,13 @@ return view.extend({
 				var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
 				var stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '-' +
 				            pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
-				var filename = 'openwrt-diag-report-' + stamp + '.txt';
+				var hostMatch = content.match(/^主机名称\s*:\s*([^\r\n]+)/m);
+				var fwMatch = content.match(/^固件标识\s*:\s*([^\s·\r\n]+)/m);
+				var safeHost = (hostMatch ? hostMatch[1].trim() : 'openwrt').replace(/[^A-Za-z0-9._-]+/g, '-');
+				var safeFw = (fwMatch ? fwMatch[1].trim() : '').replace(/[^A-Za-z0-9._-]+/g, '-');
+				var filename = safeFw
+					? (safeHost + '_' + safeFw + '_diag_' + stamp + '.txt')
+					: (safeHost + '_diag_' + stamp + '.txt');
 				var blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
 				var url = URL.createObjectURL(blob);
 				var a = document.createElement('a');

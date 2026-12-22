@@ -52,13 +52,36 @@ collect_report() {
 		mode_str="多网口自定义模式"
 	fi
 
+	# 自动识别固件基座 (LEDE / ImmortalWrt)、内核大版本与固件角色定位
+	local fw_distro fw_kver fw_role fw_tag
+	fw_distro="OpenWrt"
+	if grep -qi 'LEDE' /etc/openwrt_release 2>/dev/null; then
+		fw_distro="LEDE"
+	elif grep -qi 'ImmortalWrt' /etc/openwrt_release 2>/dev/null; then
+		fw_distro="ImmortalWrt"
+	fi
+	fw_kver="$(uname -r 2>/dev/null | cut -d. -f1,2)"
+	if [ "$wan_exist" = "yes" ] || [ -f /etc/sysctl.d/99-physical-pcdn.conf ]; then
+		fw_role="EAY-core (物理主路由全功能版)"
+	elif command -v honk-core >/dev/null 2>&1 || [ -d /etc/honk ]; then
+		fw_role="EAY-honk (Honk eBPF 透明代理旁路由版)"
+	elif command -v sing-box >/dev/null 2>&1 || [ -d /etc/homeproxy ]; then
+		fw_role="EAY-proxy (HomeProxy Sing-box 旁路由版)"
+	elif command -v lucky >/dev/null 2>&1 || [ -d /etc/config/lucky.daji ]; then
+		fw_role="EAY-lucky (独立 Lucky 内网穿透主机版)"
+	else
+		fw_role="${host_name}"
+	fi
+	fw_tag="${fw_distro}-${fw_kver}"
+
 	# 自动探测 SmartDNS 实际监听端口 (Physical=653, VM=6053)
 	smartdns_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 6053)"
 	[ -z "$smartdns_port" ] && smartdns_port="6053"
 
 	echo "======================================================================"
-	echo "📊 OpenWrt 全链路运行性能、网络栈与全插件日志诊断报告 v2.1 (AI 深度优化专用)"
+	echo "📊 [${host_name} | ${fw_distro} ${fw_kver}] 全链路运行性能、网络栈与全插件日志诊断报告 v2.2"
 	echo "======================================================================"
+	echo "固件标识 : ${fw_tag} · ${fw_role}"
 	echo "采集时间 : ${now_str}"
 	echo "主机名称 : ${host_name}"
 	echo "运行拓扑 : ${mode_str} (网口数=${eth_cnt}, CPU=${cpu_cnt}核)"
@@ -371,20 +394,22 @@ collect_report() {
 		echo ""
 	fi
 
-	echo "--- SmartDNS 实际生成的运行配置与缓存状态 ---"
-	ls -lh /tmp/smartdns.cache 2>/dev/null || echo "未检测到 /tmp/smartdns.cache"
-	for sconf in /var/etc/smartdns/smartdns.conf /tmp/etc/smartdns/smartdns.conf /etc/smartdns/smartdns.conf; do
-		if [ -f "$sconf" ]; then
-			print_file_tail "$sconf" 100
-			break
-		fi
-	done
-	echo "--- SmartDNS 运行日志 ---"
-	for slog in /var/log/smartdns/smartdns.log /var/log/smartdns.log /tmp/smartdns.log /tmp/log/smartdns.log; do
-		[ -f "$slog" ] && print_file_tail "$slog" 100
-	done
-	logread 2>/dev/null | grep -i 'smartdns' | tail -n 60 | sanitize_output || true
-	echo ""
+	if command -v smartdns >/dev/null 2>&1 || [ -f /etc/config/smartdns ]; then
+		echo "--- SmartDNS 实际生成的运行配置与缓存状态 ---"
+		ls -lh /tmp/smartdns.cache 2>/dev/null || echo "未检测到 /tmp/smartdns.cache"
+		for sconf in /var/etc/smartdns/smartdns.conf /tmp/etc/smartdns/smartdns.conf /etc/smartdns/smartdns.conf; do
+			if [ -f "$sconf" ]; then
+				print_file_tail "$sconf" 100
+				break
+			fi
+		done
+		echo "--- SmartDNS 运行日志 ---"
+		for slog in /var/log/smartdns/smartdns.log /var/log/smartdns.log /tmp/smartdns.log /tmp/log/smartdns.log; do
+			[ -f "$slog" ] && print_file_tail "$slog" 100
+		done
+		logread 2>/dev/null | grep -i 'smartdns' | tail -n 60 | sanitize_output || true
+		echo ""
+	fi
 
 	# ==========================================================================
 	# 9. 【插件专项深度日志 2】HomeProxy + Sing-box 代理核心日志与规则状态
