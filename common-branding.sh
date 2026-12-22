@@ -16,21 +16,21 @@ apply_firmware_branding() {
         return 0
     fi
 
-    # 根据固件类型确定专属主题强调色（菜单选中态 + 登录按钮 + 主操作按钮）
+    # 根据固件类型确定专属主题强调色（与 Logo 同色相但采用低刺眼度、高对比度的现代 UI 质感色）
     local accent_hex=""
     local accent_rgb=""
     case "${logo_base}" in
         EAY-Lucky)
-            accent_hex="#2adb0f"
-            accent_rgb="42, 219, 15"
+            accent_hex="#16a34a"
+            accent_rgb="22, 163, 74"
             ;;
         EAY-Proxy)
-            accent_hex="#bf15fc"
-            accent_rgb="191, 21, 252"
+            accent_hex="#7c3aed"
+            accent_rgb="124, 58, 237"
             ;;
         EAY-Core|EAY)
-            accent_hex="#0095f7"
-            accent_rgb="0, 149, 247"
+            accent_hex="#2563eb"
+            accent_rgb="37, 99, 235"
             ;;
     esac
 
@@ -160,10 +160,10 @@ for root, _, files in os.walk(argon_dir):
         if accent_hex and accent_rgb:
             accent_css = (
                 f':root{{--primary:{accent_hex}!important;--dark-primary:{accent_hex}!important;--primary-rgb:{accent_rgb}!important;}}'
-                f'.main .main-left .nav>li.active>a,.main .main-left .nav>li.slide.active>a,.main .main-left .nav>li>a.active{{background-color:rgb({accent_rgb})!important;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,0.22)!important;}}'
-                f'.main .main-left .nav .slide-menu li.active>a,.main .main-left .nav .slide-menu li>a.active{{color:rgb({accent_rgb})!important;font-weight:600!important;background-color:rgba({accent_rgb},0.12)!important;}}'
+                f'.main .main-left .nav>li.active>a,.main .main-left .nav>li.slide.active>a,.main .main-left .nav>li>a.active{{background-color:rgb({accent_rgb})!important;color:#fff!important;}}'
+                f'.main .main-left .nav .slide-menu li.active>a,.main .main-left .nav .slide-menu li>a.active{{color:rgb({accent_rgb})!important;font-weight:600!important;background-color:rgba({accent_rgb},0.10)!important;}}'
                 f'.main .main-left .nav .slide-menu li.active>a::before{{background-color:rgb({accent_rgb})!important;}}'
-                f'.login-page .cbi-button-apply,.login-page input[type="submit"],.login-page button[type="submit"],.cbi-button-apply,.cbi-button-save,.cbi-button-positive{{background-color:rgb({accent_rgb})!important;border-color:rgb({accent_rgb})!important;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,0.22)!important;}}'
+                f'.login-page .cbi-button-apply,.login-page input[type="submit"],.login-page button[type="submit"],.cbi-button-apply,.cbi-button-save,.cbi-button-positive{{background-color:rgb({accent_rgb})!important;border-color:rgb({accent_rgb})!important;color:#fff!important;}}'
                 f'.login-page .cbi-button-apply:hover,.login-page input[type="submit"]:hover,.login-page button[type="submit"]:hover,.cbi-button-apply:hover,.cbi-button-save:hover,.cbi-button-positive:hover{{filter:brightness(0.92)!important;}}'
             )
         css_patch = (
