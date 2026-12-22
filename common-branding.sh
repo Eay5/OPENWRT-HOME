@@ -67,7 +67,7 @@ for name in sorted(referenced):
 
 # 2.2 侧边栏与登录页彻底去掉重复的文字标题，直接用清晰大气的专属 Logo 图片代替
 sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:46px;max-width:170px;width:auto;height:auto;display:block;margin:0 auto;object-fit:contain;">'
-login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:56px;max-width:220px;width:auto;height:auto;display:block;object-fit:contain;">'
+login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:56px;max-width:220px;width:auto;height:auto;display:block;margin:0 auto;object-fit:contain;">'
 
 for root, _, files in os.walk(argon_dir):
     for fn in files:
@@ -102,8 +102,8 @@ for root, _, files in os.walk(argon_dir):
             '<style>'
             '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:12px 10px!important;}'
             '.main-left .sidenav-header .brand img{max-height:46px!important;max-width:170px!important;width:auto!important;height:auto!important;object-fit:contain!important;}'
-            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;font-size:0!important;}'
-            '.login-page .login-container .brand img,.login-page .brand img{max-height:56px!important;max-width:220px!important;width:auto!important;height:auto!important;object-fit:contain!important;}'
+            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;text-align:center!important;font-size:0!important;}'
+            '.login-page .login-container .brand img,.login-page .brand img{max-height:56px!important;max-width:220px!important;width:auto!important;height:auto!important;margin:0 auto!important;object-fit:contain!important;}'
             '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
             '</style>'
         )
