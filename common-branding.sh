@@ -38,10 +38,10 @@ apply_firmware_branding() {
             -o -name "icon-*.png" \
         \) -exec cp -f "${png_src}" {} \; 2>/dev/null || true
 
-        python3 - "${ico_src}" "${png_src}" << 'PYEOF'
+        python3 - "${ico_src}" "${png_src}" "${logo_base}" << 'PYEOF'
 import os, re, shutil, sys
 
-ico_src, png_src = sys.argv[1], sys.argv[2]
+ico_src, png_src, logo_base = sys.argv[1], sys.argv[2], sys.argv[3]
 argon_dir = "package/luci-theme-argon"
 branding_out = "files/www/luci-static/argon/branding"
 os.makedirs(branding_out, exist_ok=True)
@@ -64,6 +64,46 @@ for name in sorted(referenced):
     dst = os.path.join(branding_out, name)
     shutil.copyfile(ico_src if name.endswith(".ico") else png_src, dst)
     print(f"  -> Auto-populated Argon branding asset: {dst}")
+
+# 2.1.5 强制替换所有 Argon 模板（含 head.ut / header.ut / sysauth.ut）中的浏览器标签页 icon 声明，
+#       彻底移除旧版 Argon 默认 svg/png 图标引用并附加版本参数打破浏览器缓存
+ver_tag = logo_base.lower()
+icon_links_ut = (
+    f'<link rel="icon" type="image/x-icon" href="{{{{ media }}}}/branding/favicon.ico?v={ver_tag}">\n'
+    f'<link rel="shortcut icon" type="image/x-icon" href="{{{{ media }}}}/branding/favicon.ico?v={ver_tag}">\n'
+    f'<link rel="icon" type="image/png" href="{{{{ media }}}}/branding/favicon.png?v={ver_tag}">\n'
+    f'<link rel="apple-touch-icon" href="{{{{ media }}}}/branding/favicon.png?v={ver_tag}">'
+)
+icon_links_htm = icon_links_ut.replace("{{ media }}", "<%=media%>")
+icon_link_re = re.compile(
+    r'<link\b[^>]*rel=["\'](?:shortcut\s+icon|icon|apple-touch-icon|mask-icon)["\'][^>]*>',
+    re.IGNORECASE,
+)
+
+for root, _, files in os.walk(argon_dir):
+    for fn in files:
+        if not fn.endswith((".ut", ".htm", ".html")):
+            continue
+        fp = os.path.join(root, fn)
+        text = open(fp, "r", encoding="utf-8", errors="ignore").read()
+        if f"branding/favicon.ico?v={ver_tag}" in text:
+            continue
+        links_block = icon_links_htm if fn.endswith(".htm") else icon_links_ut
+        replaced = [False]
+
+        def _repl_icon(_m):
+            if not replaced[0]:
+                replaced[0] = True
+                return links_block
+            return ""
+
+        new_text = icon_link_re.sub(_repl_icon, text)
+        if not replaced[0] and "</head>" in new_text:
+            new_text = new_text.replace("</head>", links_block + "\n</head>", 1)
+            replaced[0] = True
+        if replaced[0] and new_text != text:
+            open(fp, "w", encoding="utf-8").write(new_text)
+            print(f"  -> Replaced browser tab favicon links in {fp}")
 
 # 2.2 侧边栏（首页）与登录页彻底去掉重复的文字标题，按各自容器比例独立放大专属 Logo
 sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:68px;max-height:72px;max-width:195px;width:auto;display:block;margin:0 auto;object-fit:contain;">'
