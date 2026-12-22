@@ -15,7 +15,7 @@
 | 属性 | 默认值 |
 | :--- | :--- |
 | **后台地址** | `192.168.0.233`（`LUCKY` 专属版为 `192.168.0.245`） |
-| **默认主机名** | `EAY`（`HONK` 版为 `EAY-HONK`，`LUCKY` 版为 `EAY-LUCKY`） |
+| **默认主机名** | `EAY-core`（物理机）、`EAY-proxy`（HomeProxy）、`EAY-lucky`（Lucky）、`EAY-honk`（Honk） |
 | **用户名 / 密码** | `root` / **无密码**（首次登录直接回车） |
 | **默认主题** | `Argon`（原生集成主题设置） |
 | **包管理器** | ImmortalWrt 系列：`apk` (`apk-tools` 3.x) · LEDE 系列：原生 `opkg` |

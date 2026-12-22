@@ -6,7 +6,7 @@ source "${script_dir}/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.233"
-target_hostname="EAY-Proxy"
+target_hostname="EAY-proxy"
 
 config_is_enabled() {
     local key="$1"
@@ -198,6 +198,9 @@ sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/emortal/default-se
 # 启用亚洲时区数据包支持
 echo "CONFIG_PACKAGE_zoneinfo-core=y" >> .config
 echo "CONFIG_PACKAGE_zoneinfo-asia=y" >> .config
+
+source "${script_dir}/common-branding.sh"
+apply_firmware_branding "EAY-Proxy" "${target_hostname}" "${script_dir}"
 
 echo "Basic settings applied."
 verify_proxy_stack "${target_kernel_series}" "1"

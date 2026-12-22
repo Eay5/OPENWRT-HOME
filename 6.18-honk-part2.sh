@@ -6,7 +6,7 @@ source "${script_dir}/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.233"
-target_hostname="EAY-HONK"
+target_hostname="EAY-honk"
 
 config_is_enabled() {
     local key="$1"
@@ -443,6 +443,8 @@ routing {
 apply_honk_dae_config
 
 echo "Basic settings and HONK dedicated optimizations applied."
+source "${script_dir}/common-branding.sh"
+apply_firmware_branding "EAY" "${target_hostname}" "${script_dir}"
 verify_honk_stack "${target_kernel_series}"
 
 kernel_display="$(detect_kernel_version)"

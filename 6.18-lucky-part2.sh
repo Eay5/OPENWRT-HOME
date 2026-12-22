@@ -8,7 +8,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.245"
-target_hostname="EAY-LUCKY"
+target_hostname="EAY-lucky"
 
 verify_lucky_stack() {
     echo ""
@@ -501,6 +501,9 @@ sysctl -p /etc/sysctl.d/99-lucky-inbound.conf >/dev/null 2>&1 || true
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-lucky-appliance
+
+source "${script_dir}/common-branding.sh"
+apply_firmware_branding "EAY-Lucky" "${target_hostname}" "${script_dir}"
 
 echo "Basic settings applied."
 verify_lucky_stack "${target_kernel_series}"

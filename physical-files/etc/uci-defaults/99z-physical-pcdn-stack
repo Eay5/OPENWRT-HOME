@@ -3,13 +3,13 @@
 # 命名 99z-* 确保排在通用 99-system-performance 之后执行，精准覆盖并固化全套实战架构
 
 # ==============================================================================
-# 0. 物理主路由主机名标识 (EAY-Core，与旁路由 EAY / EAY-LUCKY 清晰区分)
+# 0. 物理主路由主机名标识 (EAY-core，与旁路由 EAY-proxy / EAY-lucky / EAY-honk 清晰区分)
 # ==============================================================================
 if uci -q get system.@system[0] >/dev/null 2>&1; then
 	cur_host="$(uci -q get system.@system[0].hostname 2>/dev/null || true)"
 	case "$cur_host" in
-		""|"OpenWrt"|"ImmortalWrt"|"LEDE"|"EAY")
-			uci -q set system.@system[0].hostname='EAY-Core'
+		""|"OpenWrt"|"ImmortalWrt"|"LEDE"|"EAY"|"EAY-Core")
+			uci -q set system.@system[0].hostname='EAY-core'
 			uci -q commit system
 			;;
 	esac

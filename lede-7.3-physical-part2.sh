@@ -3,7 +3,7 @@
 set -euo pipefail
 
 target_default_ip="192.168.1.1"
-target_hostname="EAY-Core"
+target_hostname="EAY-core"
 
 echo "=== [LEDE 7.3 Physical Part 2] 应用物理机基础配置与多网口首启划分 ==="
 
@@ -61,5 +61,8 @@ board_config_flush
 exit 0
 BOARD_EOF
 chmod +x files/etc/board.d/99-default_network
+
+source "${script_dir}/common-branding.sh"
+apply_firmware_branding "EAY-Core" "${target_hostname}" "${script_dir}"
 
 echo "LEDE 7.3 Physical Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

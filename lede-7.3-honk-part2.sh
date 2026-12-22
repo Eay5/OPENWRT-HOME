@@ -2,8 +2,9 @@
 # LEDE 7.3 HONK (eBPF) 版 独立 Part 2 脚本
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 target_default_ip="192.168.0.233"
-target_hostname="EAY-HONK"
+target_hostname="EAY-honk"
 
 echo "=== [LEDE 7.3 HONK Part 2] 应用基础系统与 HONK eBPF 专属调优 ==="
 
@@ -193,5 +194,8 @@ for ctrl_path in package/openwrt-honk/honk/files/control.sh package/openwrt-honk
         sed -i 's|\*) config_error=nfqueue_runtime_unavailable; fail "honk-core 无法报告解析后的 nfqueue_enable，请更新 Honk 核心"; return 1 ;;|*) if grep -qE "nfqueue_enable:[[:space:]]*false" /etc/honk/config.dae /etc/honk/system.dae 2>/dev/null; then runtime_nfqueue_enable=false; else runtime_nfqueue_enable=true; fi ;;|g' "$ctrl_path"
     fi
 done
+
+source "${script_dir}/common-branding.sh"
+apply_firmware_branding "EAY" "${target_hostname}" "${script_dir}"
 
 echo "LEDE 7.3 HONK Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."
