@@ -79,7 +79,7 @@ collect_report() {
 	[ -z "$smartdns_port" ] && smartdns_port="6053"
 
 	echo "======================================================================"
-	echo "📊 [${host_name} | ${fw_distro} ${fw_kver}] 全链路运行性能、网络栈与全插件日志诊断报告 v2.2"
+	echo "📊 [${host_name} | ${fw_distro} ${fw_kver}] 全链路运行性能、网络栈与全插件日志诊断报告 v2.3"
 	echo "======================================================================"
 	echo "固件标识 : ${fw_tag} · ${fw_role}"
 	echo "采集时间 : ${now_str}"
@@ -388,9 +388,10 @@ collect_report() {
 	echo ""
 
 	if [ -n "$(pidof AdGuardHome 2>/dev/null)" ] || [ -f /etc/adguardhome/adguardhome.yaml ]; then
-		echo "--- AdGuard Home 运行目录与核心配置摘要 ---"
+		echo "--- AdGuard Home 运行目录、配置摘要与近期告警 ---"
 		du -sh /var/adguardhome 2>/dev/null || true
 		grep -E 'bind_host|port:|upstream_dns|local_ptr_upstreams|cache_size|cache_enabled|ratelimit|refuse_any|interval:' /etc/adguardhome/adguardhome.yaml 2>/dev/null | head -n 30 || true
+		logread 2>/dev/null | grep -i 'adguard' | grep -iE 'err|warn|fail' | tail -n 15 | sanitize_output || true
 		echo ""
 	fi
 
@@ -433,8 +434,16 @@ collect_report() {
 			[ -f "$sblog" ] && print_file_tail "$sblog" 150
 		done
 		if [ -f /var/run/homeproxy/sing-box-c.json ]; then
-			echo "--- Sing-box 运行时 JSON 配置 (已脱敏) ---"
-			print_file_tail /var/run/homeproxy/sing-box-c.json 180
+			echo "--- Sing-box 运行时 JSON 头部 (DNS 服务器与 DNS 规则，前 120 行，已脱敏) ---"
+			head -n 120 /var/run/homeproxy/sing-box-c.json 2>/dev/null | sanitize_output
+			echo ""
+			echo "--- Sing-box 运行时 JSON 尾部 (路由与规则集，后 120 行，已脱敏) ---"
+			print_file_tail /var/run/homeproxy/sing-box-c.json 120
+		fi
+		echo "--- HomeProxy Nftables 劫持/TProxy 规则命中计数 ---"
+		if command -v nft >/dev/null 2>&1; then
+			nft list table inet homeproxy 2>/dev/null | grep -E 'chain |counter |tproxy|redirect|5331|5332' | head -n 40 || \
+			nft list ruleset 2>/dev/null | grep -iE 'homeproxy|tproxy|5331|5332' | head -n 40 || true
 		fi
 		echo "--- System Log 中的 sing-box / homeproxy 记录 ---"
 		logread 2>/dev/null | grep -iE 'sing-box|homeproxy' | tail -n 80 | sanitize_output || true
@@ -475,6 +484,8 @@ collect_report() {
 		echo "[11] Lucky 大吉插件专项诊断 (配置、反向代理/STUN 与日志)"
 		echo "======================================================================"
 		uci -q show lucky 2>/dev/null | sanitize_output || true
+		lk_ports="$(netstat -tulnp 2>/dev/null | grep -c '/lucky' || echo 0)"
+		echo "Lucky 当前监听端口总数: ${lk_ports}"
 		ls -la /etc/config/lucky.daji/ /etc/config/lucky.d/ 2>/dev/null | head -n 30 || true
 		for lklog in /var/log/lucky.log /tmp/lucky.log /var/run/lucky/lucky.log; do
 			[ -f "$lklog" ] && print_file_tail "$lklog" 120
@@ -483,13 +494,15 @@ collect_report() {
 		echo ""
 	fi
 
-	if [ -f /var/run/miniupnpd.leases ] || [ -n "$(pidof miniupnpd 2>/dev/null)" ]; then
+	if [ -f /var/run/miniupnpd.leases ] || [ -n "$(pidof miniupnpd 2>/dev/null)" ] || command -v smartctl >/dev/null 2>&1; then
 		echo "======================================================================"
-		echo "[12] MiniUPnPd 端口映射、Docker 容器与 IPTV 状态"
+		echo "[12] MiniUPnPd 端口映射、Docker 容器、IPTV 与物理硬盘 SMART 状态"
 		echo "======================================================================"
-		uci -q show upnpd 2>/dev/null || true
-		echo "--- 当前活跃 UPnP 映射表 (/var/run/miniupnpd.leases) ---"
-		cat /var/run/miniupnpd.leases 2>/dev/null || true
+		if [ -f /var/run/miniupnpd.leases ] || [ -n "$(pidof miniupnpd 2>/dev/null)" ]; then
+			uci -q show upnpd 2>/dev/null || true
+			echo "--- 当前活跃 UPnP 映射表 (/var/run/miniupnpd.leases) ---"
+			cat /var/run/miniupnpd.leases 2>/dev/null || true
+		fi
 		if command -v docker >/dev/null 2>&1 && [ -n "$(pidof dockerd 2>/dev/null)" ]; then
 			echo "--- Docker 运行容器与镜像加速源 ---"
 			docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' 2>/dev/null || true
@@ -498,6 +511,14 @@ collect_report() {
 		if uci -q show udpxy >/dev/null 2>&1 || [ -n "$(pidof udpxy 2>/dev/null)" ]; then
 			echo "--- IPTV (udpxy) 配置 ---"
 			uci -q show udpxy 2>/dev/null || true
+		fi
+		if command -v smartctl >/dev/null 2>&1; then
+			echo "--- 物理硬盘 SMART 健康度与寿命速览 ---"
+			for blk in /dev/nvme0n1 /dev/sda /dev/sdb; do
+				[ -b "$blk" ] || continue
+				echo ">> 磁盘: ${blk}"
+				smartctl -H -A "$blk" 2>/dev/null | grep -iE 'SMART overall|Temperature|Percentage Used|Available Spare|Power On Hours|Media and Data Integrity|Reallocated_Sector|Current_Pending|Offline_Uncorrectable|Wear_Leveling' | head -n 15 || true
+			done
 		fi
 		logread 2>/dev/null | grep -iE 'miniupnpd|udpxy|igmpproxy' | tail -n 40 | sanitize_output || true
 		echo ""
@@ -636,7 +657,7 @@ collect_report() {
 	echo "--- logread 最新 120 行 (过滤开机 USB/ATA 噪音) ---"
 	logread 2>/dev/null | grep -vE 'uhci_hcd|ehci-pci|hub [0-9]|ata[0-9]:|ums-|ACPI: PCI: Interrupt link' | tail -n 120 | sanitize_output || true
 	echo "======================================================================"
-	echo "报告生成完毕 (v2.1 共 16 模块，含自动红灯体检与流量画像，已自动脱敏隐私字段，可直接发给 AI 深度调优)"
+	echo "报告生成完毕 (v2.3 共 16 模块，含固件角色识别、专属专项诊断与自动脱敏，可直接发给 AI 深度调优)"
 	echo "======================================================================"
 }
 
