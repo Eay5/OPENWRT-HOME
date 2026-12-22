@@ -16,7 +16,25 @@ apply_firmware_branding() {
         return 0
     fi
 
-    echo "=== [Branding] 应用专属 Logo/Icon (${logo_base}) -> Hostname=${target_host} ==="
+    # 根据固件类型确定专属主题强调色（菜单选中态 + 登录按钮 + 主操作按钮）
+    local accent_hex=""
+    local accent_rgb=""
+    case "${logo_base}" in
+        EAY-Lucky)
+            accent_hex="#2adb0f"
+            accent_rgb="42, 219, 15"
+            ;;
+        EAY-Proxy)
+            accent_hex="#bf15fc"
+            accent_rgb="191, 21, 252"
+            ;;
+        EAY-Core)
+            accent_hex="#0095f7"
+            accent_rgb="0, 149, 247"
+            ;;
+    esac
+
+    echo "=== [Branding] 应用专属 Logo/Icon (${logo_base}) -> Hostname=${target_host}, Accent=${accent_hex:-default} ==="
 
     # 1. 注入全局及 Argon 静态资源目录（/www/favicon.ico + /www/luci-static/argon/...）
     mkdir -p files/www/luci-static/argon/branding files/www/luci-static/argon/icon files/www/luci-static/argon/img
@@ -38,10 +56,10 @@ apply_firmware_branding() {
             -o -name "icon-*.png" \
         \) -exec cp -f "${png_src}" {} \; 2>/dev/null || true
 
-        python3 - "${ico_src}" "${png_src}" "${logo_base}" << 'PYEOF'
+        python3 - "${ico_src}" "${png_src}" "${logo_base}" "${accent_hex}" "${accent_rgb}" << 'PYEOF'
 import os, re, shutil, sys
 
-ico_src, png_src, logo_base = sys.argv[1], sys.argv[2], sys.argv[3]
+ico_src, png_src, logo_base, accent_hex, accent_rgb = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 argon_dir = "package/luci-theme-argon"
 branding_out = "files/www/luci-static/argon/branding"
 os.makedirs(branding_out, exist_ok=True)
@@ -137,7 +155,17 @@ for root, _, files in os.walk(argon_dir):
                 new_text = new_text2
                 count += count2
 
-        # 兜底：若模板中仍存在独立的 brand-text / hostname 文本节点紧跟在 branding 图标旁，用 CSS 隐藏纯文字并放大 Logo
+        # 兜底：若模板中仍存在独立的 brand-text / hostname 文本节点紧跟在 branding 图标旁，用 CSS 隐藏纯文字并放大 Logo；同时注入各固件专属强调色
+        accent_css = ""
+        if accent_hex and accent_rgb:
+            accent_css = (
+                f':root{{--primary:{accent_hex}!important;--dark-primary:{accent_hex}!important;--primary-rgb:{accent_rgb}!important;}}'
+                f'.main .main-left .nav>li.active>a,.main .main-left .nav>li.slide.active>a,.main .main-left .nav>li>a.active{{background-color:rgb({accent_rgb})!important;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,0.22)!important;}}'
+                f'.main .main-left .nav .slide-menu li.active>a,.main .main-left .nav .slide-menu li>a.active{{color:rgb({accent_rgb})!important;font-weight:600!important;background-color:rgba({accent_rgb},0.12)!important;}}'
+                f'.main .main-left .nav .slide-menu li.active>a::before{{background-color:rgb({accent_rgb})!important;}}'
+                f'.login-page .cbi-button-apply,.login-page input[type="submit"],.login-page button[type="submit"],.cbi-button-apply,.cbi-button-save,.cbi-button-positive{{background-color:rgb({accent_rgb})!important;border-color:rgb({accent_rgb})!important;color:#fff!important;text-shadow:0 1px 2px rgba(0,0,0,0.22)!important;}}'
+                f'.login-page .cbi-button-apply:hover,.login-page input[type="submit"]:hover,.login-page button[type="submit"]:hover,.cbi-button-apply:hover,.cbi-button-save:hover,.cbi-button-positive:hover{{filter:brightness(0.92)!important;}}'
+            )
         css_patch = (
             '<style>'
             '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:14px 10px 8px!important;height:auto!important;}'
@@ -145,6 +173,7 @@ for root, _, files in os.walk(argon_dir):
             '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;text-align:center!important;font-size:0!important;margin-bottom:12px!important;height:auto!important;}'
             '.login-page .login-container .brand img,.login-page .brand img{height:110px!important;max-height:120px!important;max-width:280px!important;width:auto!important;margin:0 auto!important;object-fit:contain!important;}'
             '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
+            + accent_css +
             '</style>'
         )
         if '</head>' in new_text and '.brand-text,.brand-title' not in new_text:
@@ -160,7 +189,7 @@ for root, _, files in os.walk(argon_dir):
 PYEOF
     fi
 
-    # 3. 首次开机/保留配置升级时，将历史旧主机名自动统一为规范命名（EAY 大写，横杠后小写）
+    # 3. 首次开机/保留配置升级时，将历史旧主机名自动统一为规范命名（EAY 大写，横杠后小写）并同步 Argon 主题主色
     mkdir -p files/etc/uci-defaults
     cat << EOF > files/etc/uci-defaults/99z-eay-hostname-norm
 #!/bin/sh
@@ -172,6 +201,11 @@ if uci -q get system.@system[0] >/dev/null 2>&1; then
 			uci -q commit system
 			;;
 	esac
+fi
+if [ -n "${accent_hex}" ] && uci -q get argon.@global[0] >/dev/null 2>&1; then
+	uci -q set argon.@global[0].primary='${accent_hex}'
+	uci -q set argon.@global[0].dark_primary='${accent_hex}'
+	uci -q commit argon
 fi
 exit 0
 EOF
