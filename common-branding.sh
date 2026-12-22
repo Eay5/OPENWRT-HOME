@@ -65,25 +65,58 @@ for name in sorted(referenced):
     shutil.copyfile(ico_src if name.endswith(".ico") else png_src, dst)
     print(f"  -> Auto-populated Argon branding asset: {dst}")
 
-# 2.2 在 Argon 侧边栏 brand 链接中嵌入专属 Logo 图片（避免重复注入）
-logo_img_tag = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:24px;width:auto;vertical-align:middle;margin-right:8px;border-radius:4px;">'
+# 2.2 侧边栏与登录页彻底去掉重复的文字标题，直接用清晰大气的专属 Logo 图片代替
+sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:46px;max-width:170px;width:auto;height:auto;display:block;margin:0 auto;object-fit:contain;">'
+login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:56px;max-width:220px;width:auto;height:auto;display:block;object-fit:contain;">'
+
 for root, _, files in os.walk(argon_dir):
     for fn in files:
-        if fn not in ("header.ut", "header.htm"):
+        if fn not in ("header.ut", "header.htm", "sysauth.ut", "sysauth.htm"):
             continue
         fp = os.path.join(root, fn)
         text = open(fp, "r", encoding="utf-8", errors="ignore").read()
-        if "branding/logo.png" in text:
-            continue
+        is_login = fn.startswith("sysauth")
+        img_tag = login_logo_img if is_login else sidebar_logo_img
+
+        # 替换 <a ... class="...brand..." ...>内部文字/旧图标</a> 为纯 Logo 图
         new_text, count = re.subn(
-            r'(<a[^>]*class="[^"]*\bbrand\b[^"]*"[^>]*>)',
-            r'\1' + logo_img_tag,
+            r'(<a\b[^>]*class="[^"]*\bbrand\b[^"]*"[^>]*>)(.*?)(</a>)',
+            r'\1' + img_tag + r'\3',
             text,
-            count=1,
+            flags=re.S,
         )
-        if count > 0:
+        # 兼容 Argon v3 登录页 <div class="brand">...<span class="...">{{ ...hostname... }}</span>...</div> 结构
+        if is_login:
+            new_text2, count2 = re.subn(
+                r'(<div\b[^>]*class="[^"]*\bbrand\b[^"]*"[^>]*>)(.*?)(</div>)',
+                r'\1' + img_tag + r'\3',
+                new_text,
+                flags=re.S,
+            )
+            if count2 > 0:
+                new_text = new_text2
+                count += count2
+
+        # 兜底：若模板中仍存在独立的 brand-text / hostname 文本节点紧跟在 branding 图标旁，用 CSS 隐藏纯文字并放大 Logo
+        css_patch = (
+            '<style>'
+            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:12px 10px!important;}'
+            '.main-left .sidenav-header .brand img{max-height:46px!important;max-width:170px!important;width:auto!important;height:auto!important;object-fit:contain!important;}'
+            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;font-size:0!important;}'
+            '.login-page .login-container .brand img,.login-page .brand img{max-height:56px!important;max-width:220px!important;width:auto!important;height:auto!important;object-fit:contain!important;}'
+            '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
+            '</style>'
+        )
+        if '</head>' in new_text and '.brand-text,.brand-title' not in new_text:
+            new_text = new_text.replace('</head>', css_patch + '\n</head>', 1)
+            count += 1
+        elif '.brand-text,.brand-title' not in new_text and fn in ("header.ut", "header.htm"):
+            new_text = css_patch + '\n' + new_text
+            count += 1
+
+        if count > 0 and new_text != text:
             open(fp, "w", encoding="utf-8").write(new_text)
-            print(f"  -> Patched sidebar brand logo in {fp}")
+            print(f"  -> Replaced brand text with pure logo image in {fp}")
 PYEOF
     fi
 
