@@ -320,11 +320,16 @@ fi
 uci -q set network.globals.packet_steering='0'
 uci -q commit network
 
-# 1. 独立主机纯净模式：彻底关闭本机的 DHCP 服务，严禁抢答局域网主路由的 DHCP 分配导致冲突
+# 1. 独立主机纯净模式：彻底关闭本机的 DHCP / IPv6 RA / odhcpd 服务，严禁与主路由冲突
 if uci -q get dhcp.lan >/dev/null 2>&1; then
     uci -q set dhcp.lan.ignore='1'
+    uci -q set dhcp.lan.ra='disabled'
+    uci -q set dhcp.lan.dhcpv6='disabled'
+    uci -q set dhcp.lan.ndp='disabled'
     uci -q commit dhcp
 fi
+/etc/init.d/odhcpd stop >/dev/null 2>&1 || true
+/etc/init.d/odhcpd disable >/dev/null 2>&1 || true
 
 # 2. 清理不存在的 127.0.0.1#5333 死上游，扩容本地 DNS 缓存与并发上限，保障 Lucky DDNS/ACME 毫秒级响应
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then

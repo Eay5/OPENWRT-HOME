@@ -126,7 +126,7 @@ apply_cpu_governor() {
 load_tcp_congestion_modules() {
 	local module
 
-	for module in sch_fq tcp_bbr tcp_hybla tcp_scalable; do
+	for module in sch_fq tcp_bbr; do
 		modprobe "$module" >/dev/null 2>&1 || true
 	done
 }

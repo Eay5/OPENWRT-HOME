@@ -109,8 +109,13 @@ uci -q commit network
 
 if uci -q get dhcp.lan >/dev/null 2>&1; then
     uci -q set dhcp.lan.ignore='1'
+    uci -q set dhcp.lan.ra='disabled'
+    uci -q set dhcp.lan.dhcpv6='disabled'
+    uci -q set dhcp.lan.ndp='disabled'
     uci -q commit dhcp
 fi
+/etc/init.d/odhcpd stop >/dev/null 2>&1 || true
+/etc/init.d/odhcpd disable >/dev/null 2>&1 || true
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
     uci -q del dhcp.@dnsmasq[0].server 2>/dev/null || true
     uci -q add_list dhcp.@dnsmasq[0].server='223.5.5.5'

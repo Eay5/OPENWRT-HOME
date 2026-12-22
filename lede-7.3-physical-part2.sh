@@ -33,8 +33,14 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -d "${script_dir}/physical-files" ]; then
     mkdir -p files
     cp -a "${script_dir}/physical-files/." files/
-    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors 2>/dev/null || true
+    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors 2>/dev/null || true
 fi
+
+# 彻底移除 hd-idle 硬盘休眠相关包
+sed -i '/CONFIG_PACKAGE_.*hd-idle/d' .config 2>/dev/null || true
+echo "# CONFIG_PACKAGE_hd-idle is not set" >> .config
+echo "# CONFIG_PACKAGE_luci-app-hd-idle is not set" >> .config
+echo "# CONFIG_PACKAGE_luci-i18n-hd-idle-zh-cn is not set" >> .config
 
 # 多网口物理机首启自动划分：单口设为 LAN，多口将 eth0 划为 WAN 其余划为 LAN
 rm -f files/etc/config/network 2>/dev/null || true

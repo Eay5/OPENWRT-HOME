@@ -318,6 +318,48 @@ jobs:
               if [ "${CONFIG_SYNC_MODE}" = "physical" ]; then
                 ensure_config CONFIG_PACKAGE_luci-app-upnp y
                 ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn y
+                # 物理机主路由核心栈：AdGuardHome + SQM CAKE + Lucky + Docker + IPTV + 硬件监控/分区恢复
+                ensure_config CONFIG_PACKAGE_adguardhome y
+                ensure_config CONFIG_PACKAGE_luci-app-sqm y
+                ensure_config CONFIG_PACKAGE_luci-i18n-sqm-zh-cn y
+                ensure_config CONFIG_PACKAGE_sqm-scripts y
+                ensure_config CONFIG_PACKAGE_kmod-sched-cake y
+                ensure_config CONFIG_PACKAGE_kmod-ifb y
+                ensure_config CONFIG_PACKAGE_lucky y
+                ensure_config CONFIG_PACKAGE_luci-app-lucky y
+                ensure_config CONFIG_PACKAGE_luci-i18n-lucky-zh-cn y
+                ensure_config CONFIG_PACKAGE_dockerd y
+                ensure_config CONFIG_PACKAGE_docker y
+                ensure_config CONFIG_PACKAGE_docker-compose y
+                ensure_config CONFIG_PACKAGE_containerd y
+                ensure_config CONFIG_PACKAGE_runc y
+                ensure_config CONFIG_PACKAGE_tini y
+                ensure_config CONFIG_PACKAGE_cgroupfs-mount y
+                ensure_config CONFIG_PACKAGE_luci-app-dockerman y
+                ensure_config CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn y
+                ensure_config CONFIG_PACKAGE_udpxy y
+                ensure_config CONFIG_PACKAGE_luci-app-udpxy y
+                ensure_config CONFIG_PACKAGE_luci-i18n-udpxy-zh-cn y
+                ensure_config CONFIG_PACKAGE_igmpproxy y
+                ensure_config CONFIG_PACKAGE_smartmontools y
+                ensure_config CONFIG_PACKAGE_lm-sensors y
+                ensure_config CONFIG_PACKAGE_parted y
+                ensure_config CONFIG_PACKAGE_e2fsprogs y
+                ensure_config CONFIG_PACKAGE_block-mount y
+                ensure_config CONFIG_PACKAGE_partx-utils y
+                ensure_config CONFIG_PACKAGE_kmod-nft-fullcone y
+                ensure_config CONFIG_PACKAGE_kmod-e1000e y
+                ensure_config CONFIG_PACKAGE_kmod-igb y
+                ensure_config CONFIG_PACKAGE_kmod-igc y
+                ensure_config CONFIG_PACKAGE_kmod-ixgbe y
+                ensure_config CONFIG_PACKAGE_kmod-r8169 y
+                ensure_config CONFIG_PACKAGE_luci-app-vlmcsd n
+                ensure_config CONFIG_PACKAGE_vlmcsd n
+                ensure_config CONFIG_PACKAGE_luci-app-vsftpd n
+                ensure_config CONFIG_PACKAGE_vsftpd n
+                ensure_config CONFIG_PACKAGE_vsftpd-alt n
+                ensure_config CONFIG_PACKAGE_hd-idle n
+                ensure_config CONFIG_PACKAGE_luci-app-hd-idle n
               else
                 ensure_config CONFIG_PACKAGE_miniupnpd n
                 ensure_config CONFIG_PACKAGE_luci-app-upnp n
@@ -331,6 +373,15 @@ jobs:
               grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'luci-app-homeproxy was dropped'; exit 1; }
               grep -q '^CONFIG_PACKAGE_sing-box=y' .config || { echo 'sing-box was dropped'; exit 1; }
               grep -q '^CONFIG_PACKAGE_luci-app-smartdns=y' .config || { echo 'luci-app-smartdns was dropped'; exit 1; }
+              if [ "${CONFIG_SYNC_MODE}" = "physical" ]; then
+                grep -q '^CONFIG_PACKAGE_adguardhome=y' .config || { echo 'adguardhome was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_luci-app-sqm=y' .config || { echo 'luci-app-sqm was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_kmod-sched-cake=y' .config || { echo 'kmod-sched-cake was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_lucky=y' .config || { echo 'lucky was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_dockerd=y' .config || { echo 'dockerd was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_luci-app-dockerman=y' .config || { echo 'luci-app-dockerman was dropped'; exit 1; }
+                grep -q '^CONFIG_PACKAGE_kmod-nft-fullcone=y' .config || { echo 'kmod-nft-fullcone was dropped'; exit 1; }
+              fi
               ;;
             honk)
               ensure_config CONFIG_KERNEL_DEBUG_INFO y
