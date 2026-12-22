@@ -28,7 +28,7 @@ apply_firmware_branding() {
             accent_hex="#bf15fc"
             accent_rgb="191, 21, 252"
             ;;
-        EAY-Core)
+        EAY-Core|EAY)
             accent_hex="#0095f7"
             accent_rgb="0, 149, 247"
             ;;
