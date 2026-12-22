@@ -65,9 +65,9 @@ for name in sorted(referenced):
     shutil.copyfile(ico_src if name.endswith(".ico") else png_src, dst)
     print(f"  -> Auto-populated Argon branding asset: {dst}")
 
-# 2.2 侧边栏与登录页彻底去掉重复的文字标题，直接用清晰大气的专属 Logo 图片代替
-sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:46px;max-width:170px;width:auto;height:auto;display:block;margin:0 auto;object-fit:contain;">'
-login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="max-height:56px;max-width:220px;width:auto;height:auto;display:block;margin:0 auto;object-fit:contain;">'
+# 2.2 侧边栏（首页）与登录页彻底去掉重复的文字标题，按各自容器比例独立放大专属 Logo
+sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:68px;max-height:72px;max-width:195px;width:auto;display:block;margin:0 auto;object-fit:contain;">'
+login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:110px;max-height:120px;max-width:280px;width:auto;display:block;margin:0 auto;object-fit:contain;">'
 
 for root, _, files in os.walk(argon_dir):
     for fn in files:
@@ -100,10 +100,10 @@ for root, _, files in os.walk(argon_dir):
         # 兜底：若模板中仍存在独立的 brand-text / hostname 文本节点紧跟在 branding 图标旁，用 CSS 隐藏纯文字并放大 Logo
         css_patch = (
             '<style>'
-            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:12px 10px!important;}'
-            '.main-left .sidenav-header .brand img{max-height:46px!important;max-width:170px!important;width:auto!important;height:auto!important;object-fit:contain!important;}'
-            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;text-align:center!important;font-size:0!important;}'
-            '.login-page .login-container .brand img,.login-page .brand img{max-height:56px!important;max-width:220px!important;width:auto!important;height:auto!important;margin:0 auto!important;object-fit:contain!important;}'
+            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:14px 10px 8px!important;height:auto!important;}'
+            '.main-left .sidenav-header .brand img{height:68px!important;max-height:72px!important;max-width:195px!important;width:auto!important;margin:0 auto!important;object-fit:contain!important;}'
+            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;text-align:center!important;font-size:0!important;margin-bottom:12px!important;height:auto!important;}'
+            '.login-page .login-container .brand img,.login-page .brand img{height:110px!important;max-height:120px!important;max-width:280px!important;width:auto!important;margin:0 auto!important;object-fit:contain!important;}'
             '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
             '</style>'
         )
