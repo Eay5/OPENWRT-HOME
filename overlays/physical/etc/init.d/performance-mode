@@ -182,10 +182,13 @@ apply_sysctl_tweaks() {
 		echo 262144 >"$hash_file" 2>/dev/null || true
 	done
 
-	# 调大 ARP / 邻居表容量，彻底防止大局域网/多设备/VM/容器环境下的邻居表溢出丢包
+	# 调大 ARP / IPv6 邻居表容量，彻底防止大局域网/双栈 PCDN/VM/容器环境下的邻居表溢出丢包
 	sysctl -w net.ipv4.neigh.default.gc_thresh1=2048 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.neigh.default.gc_thresh2=4096 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.neigh.default.gc_thresh3=8192 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.neigh.default.gc_thresh1=2048 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.neigh.default.gc_thresh2=4096 >/dev/null 2>&1 || true
+	sysctl -w net.ipv6.neigh.default.gc_thresh3=8192 >/dev/null 2>&1 || true
 
 	# 扩充本地临时端口范围（5.5万端口）与 TIME_WAIT 桶容量，防止 Sing-box 代理高并发向外建连时端口耗尽
 	sysctl -w net.ipv4.ip_local_port_range="10240 65535" >/dev/null 2>&1 || true
@@ -208,7 +211,7 @@ apply_sysctl_tweaks() {
 	sysctl -w net.ipv4.tcp_autocorking=0 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_mtu_probing=1 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_slow_start_after_idle=0 >/dev/null 2>&1 || true
-	sysctl -w net.ipv4.tcp_notsent_lowat=16384 >/dev/null 2>&1 || true
+	sysctl -w net.ipv4.tcp_notsent_lowat=131072 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_max_syn_backlog=16384 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_sack=1 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_dsack=1 >/dev/null 2>&1 || true
