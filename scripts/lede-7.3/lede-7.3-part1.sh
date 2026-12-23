@@ -206,4 +206,21 @@ for singbox_mk in feeds/packages/net/sing-box/Makefile package/feeds/packages/si
     fi
 done
 echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v3)"
+
+echo "=== [LEDE 7.3 Part 1] 同步 ImmortalWrt packages 最新 AdGuardHome ==="
+agh_tmp="/tmp/immortalwrt-agh-$$"
+rm -rf "$agh_tmp" 2>/dev/null || true
+if git clone --depth 1 --filter=blob:none --sparse "https://github.com/immortalwrt/packages.git" "$agh_tmp" 2>/dev/null \
+    && git -C "$agh_tmp" sparse-checkout set net/adguardhome 2>/dev/null \
+    && [ -f "$agh_tmp/net/adguardhome/Makefile" ]; then
+    rm -rf feeds/packages/net/adguardhome package/feeds/packages/adguardhome 2>/dev/null || true
+    mkdir -p feeds/packages/net
+    cp -a "$agh_tmp/net/adguardhome" feeds/packages/net/adguardhome
+    agh_ver="$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/adguardhome/Makefile | cut -d= -f2 || true)"
+    echo "AdGuardHome synced from immortalwrt/packages: ${agh_ver:-unknown}"
+else
+    echo "WARNING: Failed to sync AdGuardHome from immortalwrt/packages, keeping LEDE feed version."
+fi
+rm -rf "$agh_tmp" 2>/dev/null || true
+
 echo "=== [LEDE 7.3 Part 1] 完成 ==="
