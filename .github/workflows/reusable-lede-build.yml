@@ -281,7 +281,7 @@ jobs:
           ensure_config CONFIG_DEVEL y
           ensure_config CONFIG_CCACHE y
           ensure_config CONFIG_TARGET_OPTIONS y
-          ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
+          ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v3"'
           ensure_config CONFIG_TESTING_KERNEL y
           ensure_config CONFIG_USE_APK y
           ensure_config CONFIG_PACKAGE_opkg n

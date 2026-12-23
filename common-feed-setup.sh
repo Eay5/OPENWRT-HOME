@@ -414,16 +414,16 @@ setup_common_feeds() {
     safe_git_clone "https://github.com/sbwml/packages_lang_golang" "feeds/packages/lang/golang" "${golang_branch}"
     echo "Golang tracking upstream latest branch: ${golang_branch}"
 
-    # 针对 Go 27+ 适配补丁与 x86-64-v2 微架构优化：
+    # 针对 Go 27+ 适配补丁与 x86-64-v3 微架构优化：
     # 1. 关闭未定稿的 jsonv2 等实验性特性，防止 sing-box / 第三方库发生符号冲突
-    # 2. 为 x86_64 目标开启 GOAMD64=v2 指令集加速（启用 SSE4.2 / POPCNT 等硬件指令），提升 Sing-box 代理核心加解密与协议解析吞吐
+    # 2. 为 x86_64 目标开启 GOAMD64=v3 指令集加速（启用 SSE4.2 / POPCNT 等硬件指令），提升 Sing-box 代理核心加解密与协议解析吞吐
     if [ -f feeds/packages/lang/golang/golang-build.sh ]; then
-        sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v2' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
+        sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v3' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
     fi
     for mk in feeds/packages/lang/golang/golang-package.mk feeds/packages/lang/golang/golang-values.mk; do
         if [ -f "$mk" ]; then
-            sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v2/g' "$mk" 2>/dev/null || true
-            sed -i 's/GOAMD64:=v1/GOAMD64:=v2/g' "$mk" 2>/dev/null || true
+            sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v3/g' "$mk" 2>/dev/null || true
+            sed -i 's/GOAMD64:=v1/GOAMD64:=v3/g' "$mk" 2>/dev/null || true
         fi
     done
 
@@ -431,7 +431,7 @@ setup_common_feeds() {
     local go_ver_patch=""
     go_ver_major=$(sed -n 's/^GO_VERSION_MAJOR_MINOR:=[[:space:]]*//p' feeds/packages/lang/golang/golang/Makefile 2>/dev/null | head -n 1 | tr -d '\r')
     go_ver_patch=$(sed -n 's/^GO_VERSION_PATCH:=[[:space:]]*//p' feeds/packages/lang/golang/golang/Makefile 2>/dev/null | head -n 1 | tr -d '\r')
-    echo "Golang compiler pinned to latest upstream: Go ${go_ver_major:-${golang_branch}}.${go_ver_patch:-0} (GOAMD64=v2)"
+    echo "Golang compiler pinned to latest upstream: Go ${go_ver_major:-${golang_branch}}.${go_ver_patch:-0} (GOAMD64=v3)"
 
     # 按需追踪 Sing-box 与 sing-geoip / sing-geosite（仅 HomeProxy 版本需要）
     if [[ "${CONFIG_FILE:-}" != *"lucky"* && "${CONFIG_FILE:-}" != *"honk"* ]]; then
@@ -453,10 +453,10 @@ setup_common_feeds() {
                     sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=1/g" "$singbox_mk" 2>/dev/null || true
                     sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' "$singbox_mk"
                     sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' "$singbox_mk" 2>/dev/null || true
-                    sed -i '/GO_PKG_BUILD_VARS/ s/$/ GOEXPERIMENT=none GOAMD64=v2/' "$singbox_mk" 2>/dev/null || true
+                    sed -i '/GO_PKG_BUILD_VARS/ s/$/ GOEXPERIMENT=none GOAMD64=v3/' "$singbox_mk" 2>/dev/null || true
                 fi
             done
-            echo "Sing-box tracking upstream latest STABLE release: v${singbox_tag} (GOAMD64=v2)"
+            echo "Sing-box tracking upstream latest STABLE release: v${singbox_tag} (GOAMD64=v3)"
         fi
 
         # 动态追踪 SagerNet/sing-geoip 与 SagerNet/sing-geosite 最新 Release 规则库，

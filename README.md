@@ -57,7 +57,7 @@
    - 首启按物理网口数自动划分 `eth0=WAN`、其余加入 `br-lan`；
    - **DNS 三层解耦 + 动态联动**：HomeProxy 开启时独占走 `AdGuardHome (:53) → dnsmasq (:5354) → HomeProxy (:5333) → SmartDNS (:653)`（零泄漏）；HomeProxy 关闭时自动通过 `smartdns-dnsmasq-fallback.sh` 无缝切回 `AdGuardHome (:53) → dnsmasq (:5354) → SmartDNS (:653)`，支持在 LuCI 网页随时开关切换；
    - **PCDN 隔离与防缓冲膨胀**：基于 `nftables` 自动将 PCDN 流量标记为 `CS1 (Bulk)`、监控流量标记为 `CS4 (Video)`，配合 `SQM CAKE` 实现满载上行下日常上网/游戏 `<1ms` 排队延迟。
-2. **深度网络与内核调优**：全固件启用 `x86-64-v2` 与 `GOAMD64=v2` 指令集加速；内置 TCP BBR + `fq`、首包窗口加速 (`initcwnd=32`)、BIG TCP、多队列 RSS/XPS 均衡、关闭多队列冗余 `packet_steering`、UDP GRO 硬件卸载与 `GOMEMLIMIT=512MiB` 内存收敛。
+2. **深度网络与内核调优**：全固件启用 `x86-64-v3` 与 `GOAMD64=v3`（AVX2 / BMI2 / FMA） 指令集加速；内置 TCP BBR + `fq`、首包窗口加速 (`initcwnd=32`)、BIG TCP、多队列 RSS/XPS 均衡、关闭多队列冗余 `packet_steering`、UDP GRO 硬件卸载与 `GOMEMLIMIT=512MiB` 内存收敛。
 3. **0 秒即时续保与 `openwrt-diag v2.3` 诊断**：通过 `/etc/hotplug.d/net/99-tun-daemon-guard` 保障代理重启后 0 秒恢复队列与 OOM (`-900`) 保护；内置 v2.3 全链路诊断工具，自动识别固件角色、导出带固件标识的脱敏报告（含软中断、CAKE 队列、DNS 测速、HomeProxy/Lucky/AdGuardHome 专项日志与 NVMe SMART 健康度）。
 4. **高速 CI 编译体系**：剔除耗时 2 小时的 `smartdns-ui` (`rust/host`) 依赖，启用统一共享 `toolchain` 缓存、按配置隔离 2.5G `ccache`、持久化 `GOCACHE` 与按需磁盘清理，Release 标题精确显示内核小版本号（如 `6.18.67` / `7.3.10`）。
 

@@ -371,11 +371,11 @@ jobs:
             homeproxy|homeproxy_618|passwall|passwall_618|ssr_plus_612)
               echo "Reapplying forced package toggles for HomeProxy & SmartDNS..."
               # 中文注释：必须开启 CONFIG_DEVEL 与 CONFIG_TARGET_OPTIONS，否则 OpenWrt 的 Kconfig 会在 make defconfig 时
-              # 直接清空 CONFIG_CCACHE 与 CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"，导致固件回退到 -Os 且 ccache 失效！
+              # 直接清空 CONFIG_CCACHE 与 CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v3"，导致固件回退到 -Os 且 ccache 失效！
               ensure_config CONFIG_DEVEL y
               ensure_config CONFIG_CCACHE y
               ensure_config CONFIG_TARGET_OPTIONS y
-              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
+              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v3"'
               ensure_config CONFIG_PACKAGE_ksmbd-server n
               ensure_config CONFIG_PACKAGE_ksmbd-utils n
               ensure_config CONFIG_PACKAGE_luci-app-ksmbd n
@@ -434,7 +434,7 @@ jobs:
               ensure_config CONFIG_PACKAGE_kmod-tcp-scalable y
               make defconfig
               grep -q '^CONFIG_CCACHE=y' .config || { echo 'CONFIG_CCACHE was dropped during defconfig'; exit 1; }
-              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
+              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v3"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_luci-app-homeproxy=y' .config || { echo 'luci-app-homeproxy was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_sing-box=y' .config || { echo 'sing-box was dropped during defconfig'; exit 1; }
               ! grep -q '^CONFIG_PACKAGE_luci-app-wol=y' .config || { echo 'luci-app-wol was unexpectedly enabled'; exit 1; }
@@ -453,7 +453,7 @@ jobs:
               ensure_config CONFIG_DEVEL y
               ensure_config CONFIG_CCACHE y
               ensure_config CONFIG_TARGET_OPTIONS y
-              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
+              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v3"'
               ensure_config CONFIG_PACKAGE_ksmbd-server n
               ensure_config CONFIG_PACKAGE_ksmbd-utils n
               ensure_config CONFIG_PACKAGE_luci-app-ksmbd n
@@ -513,7 +513,7 @@ jobs:
               ensure_config CONFIG_PACKAGE_ip6tables-nft y
               make defconfig
               grep -q '^CONFIG_CCACHE=y' .config || { echo 'CONFIG_CCACHE was dropped during defconfig'; exit 1; }
-              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
+              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v3"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_lucky=y' .config || { echo 'lucky was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_luci-app-lucky=y' .config || { echo 'luci-app-lucky was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_iptables-nft=y' .config || { echo 'iptables-nft was dropped during defconfig'; exit 1; }
@@ -531,7 +531,7 @@ jobs:
               ensure_config CONFIG_DEVEL y
               ensure_config CONFIG_CCACHE y
               ensure_config CONFIG_TARGET_OPTIONS y
-              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
+              ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v3"'
               # 开启内核 BTF 导出，供 honk eBPF CO-RE 重定位
               # 中文注释：顶层 .config 必须使用 KERNEL_ 前缀，且 BTF 依赖完整 DEBUG_INFO（非 REDUCED）
               ensure_config CONFIG_KERNEL_DEBUG_INFO y
@@ -605,7 +605,7 @@ jobs:
               ensure_config CONFIG_PACKAGE_kmod-nft-offload y
               make defconfig
               grep -q '^CONFIG_CCACHE=y' .config || { echo 'CONFIG_CCACHE was dropped during defconfig'; exit 1; }
-              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
+              grep -q '^CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v3"' .config || { echo 'CONFIG_TARGET_OPTIMIZATION was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo 'CONFIG_KERNEL_DEBUG_INFO_BTF was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_honk=y' .config || { echo 'honk was dropped during defconfig'; exit 1; }
               grep -q '^CONFIG_PACKAGE_luci-app-honk=y' .config || { echo 'luci-app-honk was dropped during defconfig'; exit 1; }
@@ -869,7 +869,7 @@ jobs:
           echo "========================================================="
           echo "📦 核心插件与组件版本明细 (Core Package Versions)"
           echo "========================================================="
-          echo "🔹 Golang 编译器   : Go ${GO_MAKE_VER:-未知} (GOAMD64=v2)"
+          echo "🔹 Golang 编译器   : Go ${GO_MAKE_VER:-未知} (GOAMD64=v3)"
           echo "🔹 Dnsmasq-full    : ${DNSMASQ_PKG:-未找到包}"
           echo "🔹 Argon 主题      : ${ARGON_PKG:-未找到包}"
           [ -n "${SMARTDNS_PKG}" ] && echo "🔹 SmartDNS 核心包 : ${SMARTDNS_PKG} (Makefile: ${SMARTDNS_MAKE_VER:-未知}, Commit: ${SMARTDNS_COMMIT:-未知})"
@@ -896,7 +896,7 @@ jobs:
             echo "========================================================="
             echo "构建时间: $(date +"%Y-%m-%d %H:%M:%S %Z")"
             echo "内核系列: ${KERNEL_SERIES} (${KERNEL_VERSION})"
-            echo "Golang  : Go ${GO_MAKE_VER:-未知} (GOAMD64=v2, C/C++: -O2 -march=x86-64-v2)"
+            echo "Golang  : Go ${GO_MAKE_VER:-未知} (GOAMD64=v3, C/C++: -O2 -march=x86-64-v3)"
             echo "Dnsmasq : ${DNSMASQ_PKG:-未找到包}"
             echo "Argon   : ${ARGON_PKG:-未找到包}"
             if [ -n "${SMARTDNS_PKG}" ] || [ -n "${SMARTDNS_LUCI_PKG}" ]; then
@@ -937,7 +937,7 @@ jobs:
             echo "| 组件名称 | 生成的安装包 (APK/IPK) | 源码/编译器版本 |"
             echo "| :--- | :--- | :--- |"
             echo "| **Linux 内核** | \`kernel-${KERNEL_VERSION}\` | \`Linux ${KERNEL_VERSION}\` |"
-            echo "| **Golang 编译器** | - | \`Go ${GO_MAKE_VER:-未知}\` (GOAMD64=v2) |"
+            echo "| **Golang 编译器** | - | \`Go ${GO_MAKE_VER:-未知}\` (GOAMD64=v3) |"
             echo "| **Dnsmasq-full** | \`${DNSMASQ_PKG:-未找到}\` | - |"
             [ -n "${ARGON_PKG}" ] && echo "| **Argon 主题** | \`${ARGON_PKG}\` | - |"
             if [ -n "${SMARTDNS_PKG}" ] || [ -n "${SMARTDNS_LUCI_PKG}" ]; then

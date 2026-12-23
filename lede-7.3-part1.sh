@@ -185,12 +185,12 @@ golang_branch="${golang_branch:-27.x}"
 rm -rf feeds/packages/lang/golang package/feeds/packages/golang 2>/dev/null || true
 safe_git_clone "https://github.com/sbwml/packages_lang_golang" "feeds/packages/lang/golang" "${golang_branch}"
 if [ -f feeds/packages/lang/golang/golang-build.sh ]; then
-    sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v2' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
+    sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v3' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
 fi
 for mk in feeds/packages/lang/golang/golang-package.mk feeds/packages/lang/golang/golang-values.mk; do
     if [ -f "$mk" ]; then
-        sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v2/g' "$mk" 2>/dev/null || true
-        sed -i 's/GOAMD64:=v1/GOAMD64:=v2/g' "$mk" 2>/dev/null || true
+        sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v3/g' "$mk" 2>/dev/null || true
+        sed -i 's/GOAMD64:=v1/GOAMD64:=v3/g' "$mk" 2>/dev/null || true
     fi
 done
 
@@ -202,8 +202,8 @@ for singbox_mk in feeds/packages/net/sing-box/Makefile package/feeds/packages/si
         sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=1/g" "$singbox_mk" 2>/dev/null || true
         sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' "$singbox_mk"
         sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' "$singbox_mk" 2>/dev/null || true
-        sed -i '/GO_PKG_BUILD_VARS/ s/$/ GOEXPERIMENT=none GOAMD64=v2/' "$singbox_mk" 2>/dev/null || true
+        sed -i '/GO_PKG_BUILD_VARS/ s/$/ GOEXPERIMENT=none GOAMD64=v3/' "$singbox_mk" 2>/dev/null || true
     fi
 done
-echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v2)"
+echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v3)"
 echo "=== [LEDE 7.3 Part 1] 完成 ==="

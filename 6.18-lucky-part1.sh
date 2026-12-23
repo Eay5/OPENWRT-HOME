@@ -118,19 +118,19 @@ setup_lucky_feeds() {
         fi
     done
 
-    # 4. 动态拉取最新 Golang 分支并启用 GOAMD64=v2 指令集加速
+    # 4. 动态拉取最新 Golang 分支并启用 GOAMD64=v3 指令集加速
     local golang_branch=""
     golang_branch=$(git ls-remote --heads https://github.com/sbwml/packages_lang_golang.git 2>/dev/null | grep -o 'refs/heads/[0-9]\+\.x' | sed 's#refs/heads/##' | sort -V | tail -n 1 || true)
     golang_branch="${golang_branch:-27.x}"
     rm -rf feeds/packages/lang/golang package/feeds/packages/golang
     safe_git_clone "https://github.com/sbwml/packages_lang_golang" "feeds/packages/lang/golang" "${golang_branch}"
     if [ -f feeds/packages/lang/golang/golang-build.sh ]; then
-        sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v2' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
+        sed -i '1a export GOEXPERIMENT=none\nexport GOAMD64=v3' feeds/packages/lang/golang/golang-build.sh 2>/dev/null || true
     fi
     for mk in feeds/packages/lang/golang/golang-package.mk feeds/packages/lang/golang/golang-values.mk; do
         if [ -f "$mk" ]; then
-            sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v2/g' "$mk" 2>/dev/null || true
-            sed -i 's/GOAMD64:=v1/GOAMD64:=v2/g' "$mk" 2>/dev/null || true
+            sed -i 's/GOENV=off/GOENV=off GOEXPERIMENT=none GOAMD64=v3/g' "$mk" 2>/dev/null || true
+            sed -i 's/GOAMD64:=v1/GOAMD64:=v3/g' "$mk" 2>/dev/null || true
         fi
     done
 
