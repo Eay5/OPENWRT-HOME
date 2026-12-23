@@ -8,8 +8,8 @@ apply_firmware_branding() {
     local target_host="$2"
     local repo_root="$3"
 
-    local ico_src="${repo_root}/logo/${logo_base}.ico"
-    local png_src="${repo_root}/logo/${logo_base}.png"
+    local ico_src="${repo_root}/assets/logo/${logo_base}.ico"
+    local png_src="${repo_root}/assets/logo/${logo_base}.png"
 
     if [ ! -f "${ico_src}" ] || [ ! -f "${png_src}" ]; then
         echo "WARNING: Branding assets missing for ${logo_base} (${ico_src} / ${png_src}), skipping."

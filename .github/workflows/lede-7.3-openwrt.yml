@@ -61,9 +61,9 @@ jobs:
     with:
       runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
       enable_ssh: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true' }}
-      config_file: lede-7.3.config
-      diy_p1_sh: lede-7.3-part1.sh
-      diy_p2_sh: lede-7.3-part2.sh
+      config_file: configs/lede-7.3/lede-7.3.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-part2.sh
       config_sync_mode: homeproxy
       firmware_artifact_prefix: LEDE-7.3-HomeProxy
       release_tag_prefix: "LEDE-HomeProxy-"

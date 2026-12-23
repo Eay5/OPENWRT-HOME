@@ -244,9 +244,9 @@ jobs:
       - name: Load custom config & files (Part 2)
         run: |
           if [ "${CONFIG_SYNC_MODE}" = "lucky" ]; then
-            [ -e lucky-files ] && cp -rf lucky-files openwrt/files
+            [ -e overlays/lucky ] && cp -rf overlays/lucky openwrt/files
           else
-            [ -e files ] && cp -rf files openwrt/files
+            [ -e overlays/common ] && cp -rf overlays/common openwrt/files
           fi
           cp -f "$CONFIG_FILE" openwrt/.config
           chmod +x "$DIY_P2_SH"

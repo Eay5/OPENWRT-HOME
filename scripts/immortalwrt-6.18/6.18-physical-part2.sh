@@ -2,7 +2,8 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${script_dir}/common-proxy-verification.sh"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
+source "${repo_root}/scripts/common/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.1.1"
@@ -11,7 +12,7 @@ target_hostname="EAY-core"
 # 安装 physical 构建专用覆盖文件。
 # 这里统一复制 physical-files/ 下的内容，避免 Intel 优化脚本和首启网口规则散落在多个位置单独处理。
 install_physical_overlay_files() {
-    local source_dir="${script_dir}/physical-files"
+    local source_dir="${repo_root}/overlays/physical"
     local target_dir="files"
 
     if [ ! -d "${source_dir}" ]; then
@@ -293,8 +294,8 @@ echo "# CONFIG_PACKAGE_luci-i18n-hd-idle-zh-cn is not set" >> .config
 
 install_physical_overlay_files
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY-Core" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY-Core" "${target_hostname}" "${repo_root}"
 
 echo "Basic settings applied."
 verify_proxy_stack "${target_kernel_series}" "1"

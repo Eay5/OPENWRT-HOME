@@ -3,9 +3,10 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
 bash "${script_dir}/6.18-part1.sh"
 
-source "${script_dir}/common-feed-setup.sh"
+source "${repo_root}/scripts/common/common-feed-setup.sh"
 
 echo "=== [6.18 Physical Part 1] 拉取 gdy666/luci-app-lucky 最新官方源码 ==="
 rm -rf feeds/luci/applications/luci-app-lucky package/feeds/luci/luci-app-lucky 2>/dev/null || true

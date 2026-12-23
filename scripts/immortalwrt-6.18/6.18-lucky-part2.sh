@@ -5,6 +5,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.245"
@@ -212,10 +213,10 @@ echo "CONFIG_PACKAGE_zoneinfo-asia=y" >> .config
 # 彻底重置 openwrt/files 并仅从专属目录 lucky-files/ 复制，做到与其它固件 100% 物理隔离
 rm -rf files
 mkdir -p files/etc/sysctl.d files/etc/uci-defaults
-if [ -d "${script_dir}/lucky-files" ]; then
-    cp -a "${script_dir}/lucky-files/." files/
+if [ -d "${repo_root}/overlays/lucky" ]; then
+    cp -a "${repo_root}/overlays/lucky/." files/
     chmod +x files/etc/init.d/performance-mode files/usr/bin/openwrt-diag 2>/dev/null || true
-    echo "Loaded isolated rootfs overlay from lucky-files/."
+    echo "Loaded isolated rootfs overlay from overlays/lucky/."
 fi
 
 # 注入针对外网访问内网服务的专属内核与网络优化
@@ -507,8 +508,8 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-lucky-appliance
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY-Lucky" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY-Lucky" "${target_hostname}" "${repo_root}"
 
 echo "Basic settings applied."
 verify_lucky_stack "${target_kernel_series}"

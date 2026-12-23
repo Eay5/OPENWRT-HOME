@@ -3,6 +3,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
 target_default_ip="192.168.0.233"
 target_hostname="EAY-honk"
 
@@ -195,7 +196,7 @@ for ctrl_path in package/openwrt-honk/honk/files/control.sh package/openwrt-honk
     fi
 done
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY" "${target_hostname}" "${repo_root}"
 
 echo "LEDE 7.3 HONK Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

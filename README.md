@@ -33,7 +33,7 @@
 | 版本代号 | 目标场景 | 核心特性与组件 |
 | :--- | :--- | :--- |
 | **`6.18-physical`** | **x86 物理机主路由直装**<br>(`EAY-core`) | **AdGuardHome (`:53`) + Dnsmasq (`:5354`) + HomeProxy (`:5333`) + SmartDNS (`:653`)** 三层解耦 DNS（支持 HomeProxy 开关自动无缝切换 SmartDNS 回退）<br>集成 **SQM CAKE (`diffserv4`) + PCDN 隔离 + 监控 CS4 优先 + Fullcone NAT + Lucky + Docker + MiniUPnPd + 传感器/NVMe SMART 监控**，含 Intel/AMD 微码与全系 2.5G/5G/10G 物理网卡驱动。 |
-| **`6.18`** | **虚拟机 / 软路由旁路**<br>(`EAY-proxy`) | **AdGuardHome (`:53`) + Dnsmasq (`:5354`) + HomeProxy (`:5333`) ↔ SmartDNS (`:6053`)** 三层解耦 DNS（开关 HomeProxy 自动无缝切换 SmartDNS）<br>已剔除旁路由无用的 UPnP 与 SmartDNS Web UI，内置全套 VirtIO / VMXNET3 驱动与 `qemu-ga`。📖 [Unraid 虚拟机调优指南](UNRAID-VM-GUIDE.md) |
+| **`6.18`** | **虚拟机 / 软路由旁路**<br>(`EAY-proxy`) | **AdGuardHome (`:53`) + Dnsmasq (`:5354`) + HomeProxy (`:5333`) ↔ SmartDNS (`:6053`)** 三层解耦 DNS（开关 HomeProxy 自动无缝切换 SmartDNS）<br>已剔除旁路由无用的 UPnP 与 SmartDNS Web UI，内置全套 VirtIO / VMXNET3 驱动与 `qemu-ga`。📖 [Unraid 虚拟机调优指南](docs/UNRAID-VM-GUIDE.md) |
 | **`6.18-lucky`** | **反代 / STUN 穿透网关**<br>(`EAY-lucky`) | **Lucky 大吉满血版**（默认 IP `192.168.0.245`）<br>已剔除代理、DDNS、KMS、FTP 等冗余组件，专注 100 万级并发连接、AES-NI 加速与 IPv6 双栈穿透。 |
 | **`6.18-honk`** | **eBPF 内核态透明代理**<br>(`EAY-honk`) | **HONK (eBPF + Doona Web UI)** + **SmartDNS (`:6053`)**<br>开启内核 BTF 与 TC eBPF 硬件级挂载分流，极致吞吐与超低延迟。 |
 
@@ -45,7 +45,7 @@
 | :--- | :--- | :--- |
 | **`lede-7.3-physical`** | `Build 7.3 LEDE (x86 Physical 2.5G)` | 对齐 `6.18-physical` 全功能物理主路由（含 `r8125-rss`/`r8126-rss`/`igc`/`ixgbe`/`i40e`、PCDN/CAKE/DNS 联动与 SMART 监控） |
 | **`lede-7.3`** | `Build 7.3 LEDE (HomeProxy)` | 对齐 `6.18`（`EAY-proxy`），HomeProxy + SmartDNS + 诊断导出（已精简 UPnP） |
-| **`lede-7.3-lucky`** | `Build 7.3 LEDE (LUCKY)` | 对齐 `6.18-lucky`（`EAY-lucky`），独立 `lucky-files/` + 纯净 Lucky 穿透网关 |
+| **`lede-7.3-lucky`** | `Build 7.3 LEDE (LUCKY)` | 对齐 `6.18-lucky`（`EAY-lucky`），独立 `overlays/lucky/` + 纯净 Lucky 穿透网关 |
 | **`lede-7.3-honk`** | `Build 7.3 LEDE (HONK eBPF)` | 对齐 `6.18-honk`（`EAY-honk`），内核 BTF + HONK eBPF + SmartDNS |
 | **`lede-7.3-all`** | `Build ALL 7.3 LEDE Firmwares` | 一键并发触发以上全部 4 个 LEDE 7.3 固件构建 |
 

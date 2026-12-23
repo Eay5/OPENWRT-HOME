@@ -62,9 +62,9 @@ jobs:
     with:
       runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
       enable_ssh: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.ssh == 'true') || github.event.action == 'ssh' }}
-      config_file: 6.18.config
-      diy_p1_sh: 6.18-part1.sh
-      diy_p2_sh: 6.18-part2.sh
+      config_file: configs/immortalwrt-6.18/6.18.config
+      diy_p1_sh: scripts/immortalwrt-6.18/6.18-part1.sh
+      diy_p2_sh: scripts/immortalwrt-6.18/6.18-part2.sh
       kernel_series: "6.18"
       firmware_artifact_prefix: ImmortalWrt-6.18-HomeProxy
       bin_artifact_prefix: ImmortalWrt_bin-HomeProxy

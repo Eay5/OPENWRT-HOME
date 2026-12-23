@@ -3,6 +3,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
 target_default_ip="192.168.0.245"
 target_hostname="EAY-lucky"
 
@@ -32,8 +33,8 @@ sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" package/feeds/luci/luci-base
 # 仅使用 lucky-files/（含运行诊断与日志导出 + performance-mode），与代理固件隔离
 rm -rf files
 mkdir -p files/etc/sysctl.d files/etc/uci-defaults
-if [ -d "${script_dir}/lucky-files" ]; then
-    cp -a "${script_dir}/lucky-files/." files/
+if [ -d "${repo_root}/overlays/lucky" ]; then
+    cp -a "${repo_root}/overlays/lucky/." files/
     chmod +x files/etc/init.d/performance-mode files/usr/bin/openwrt-diag 2>/dev/null || true
 fi
 
@@ -228,7 +229,7 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-lucky-appliance
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY-Lucky" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY-Lucky" "${target_hostname}" "${repo_root}"
 
 echo "LEDE 7.3 LUCKY Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

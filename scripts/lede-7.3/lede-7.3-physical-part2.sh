@@ -30,9 +30,10 @@ sed -i "s/option lang 'auto'/option lang 'zh_cn'/g" package/feeds/luci/luci-base
 
 # 同步 physical-files/ 物理机实战覆盖层（含 PCDN nftables 钩子、AdGuard Home 零缓存配置、99z-physical-pcdn-stack、powersave HWP 调速与 sysctl）
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -d "${script_dir}/physical-files" ]; then
+repo_root="$(cd "${script_dir}/../.." && pwd)"
+if [ -d "${repo_root}/overlays/physical" ]; then
     mkdir -p files
-    cp -a "${script_dir}/physical-files/." files/
+    cp -a "${repo_root}/overlays/physical/." files/
     chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors files/usr/libexec/smartdns-dnsmasq-fallback.sh 2>/dev/null || true
 fi
 
@@ -68,7 +69,7 @@ exit 0
 BOARD_EOF
 chmod +x files/etc/board.d/99-default_network
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY-Core" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY-Core" "${target_hostname}" "${repo_root}"
 
 echo "LEDE 7.3 Physical Part 2 completed (IP=${target_default_ip}, Hostname=${target_hostname})."

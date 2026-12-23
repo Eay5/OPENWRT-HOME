@@ -67,9 +67,9 @@ jobs:
     secrets: inherit
     with:
       runner: ${{ inputs.runner || 'ubuntu-24.04' }}
-      config_file: lede-7.3.config
-      diy_p1_sh: lede-7.3-part1.sh
-      diy_p2_sh: lede-7.3-part2.sh
+      config_file: configs/lede-7.3/lede-7.3.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-part2.sh
       config_sync_mode: homeproxy
       firmware_artifact_prefix: LEDE-7.3-HomeProxy
       release_tag_prefix: "LEDE-HomeProxy-"
@@ -87,9 +87,9 @@ jobs:
     secrets: inherit
     with:
       runner: ${{ inputs.runner || 'ubuntu-24.04' }}
-      config_file: lede-7.3-honk.config
-      diy_p1_sh: lede-7.3-honk-part1.sh
-      diy_p2_sh: lede-7.3-honk-part2.sh
+      config_file: configs/lede-7.3/lede-7.3-honk.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-honk-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-honk-part2.sh
       config_sync_mode: honk
       firmware_artifact_prefix: LEDE-7.3-HONK
       release_tag_prefix: "LEDE-HONK-"
@@ -107,9 +107,9 @@ jobs:
     secrets: inherit
     with:
       runner: ${{ inputs.runner || 'ubuntu-24.04' }}
-      config_file: lede-7.3-lucky.config
-      diy_p1_sh: lede-7.3-lucky-part1.sh
-      diy_p2_sh: lede-7.3-lucky-part2.sh
+      config_file: configs/lede-7.3/lede-7.3-lucky.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-lucky-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-lucky-part2.sh
       config_sync_mode: lucky
       firmware_artifact_prefix: LEDE-7.3-LUCKY
       release_tag_prefix: "LEDE-LUCKY-"
@@ -127,9 +127,9 @@ jobs:
     secrets: inherit
     with:
       runner: ${{ inputs.runner || 'ubuntu-24.04' }}
-      config_file: lede-7.3-physical.config
-      diy_p1_sh: lede-7.3-physical-part1.sh
-      diy_p2_sh: lede-7.3-physical-part2.sh
+      config_file: configs/lede-7.3/lede-7.3-physical.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-physical-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-physical-part2.sh
       config_sync_mode: physical
       firmware_artifact_prefix: LEDE-7.3-Physical-2.5G
       release_tag_prefix: "LEDE-Physical-"

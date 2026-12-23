@@ -2,7 +2,8 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${script_dir}/common-proxy-verification.sh"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
+source "${repo_root}/scripts/common/common-proxy-verification.sh"
 
 target_kernel_series="6.18"
 target_default_ip="192.168.0.233"
@@ -199,8 +200,8 @@ sed -i "s/zonename='UTC'/zonename='Asia\/Shanghai'/g" package/emortal/default-se
 echo "CONFIG_PACKAGE_zoneinfo-core=y" >> .config
 echo "CONFIG_PACKAGE_zoneinfo-asia=y" >> .config
 
-source "${script_dir}/common-branding.sh"
-apply_firmware_branding "EAY-Proxy" "${target_hostname}" "${script_dir}"
+source "${repo_root}/scripts/common/common-branding.sh"
+apply_firmware_branding "EAY-Proxy" "${target_hostname}" "${repo_root}"
 
 echo "Basic settings applied."
 verify_proxy_stack "${target_kernel_series}" "1"

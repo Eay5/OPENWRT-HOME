@@ -2,7 +2,8 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${script_dir}/common-feed-setup.sh"
+repo_root="$(cd "${script_dir}/../.." && pwd)"
+source "${repo_root}/scripts/common/common-feed-setup.sh"
 
 clone_package_repo() {
     local repo_url="$1"
