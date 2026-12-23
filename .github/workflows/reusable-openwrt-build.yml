@@ -207,6 +207,7 @@ jobs:
         run: |
           echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
           echo "ccache_scope=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "config_name=$(basename "${CONFIG_FILE}")" >> "$GITHUB_OUTPUT"
           tc_hash="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain 2>/dev/null | sha256sum | cut -c1-16)"
           echo "toolchain_hash=${tc_hash:-default}" >> "$GITHUB_OUTPUT"
           echo "Toolchain cache hash: ${tc_hash:-default}"
@@ -239,18 +240,27 @@ jobs:
         with:
           path: |
             openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: ${{ runner.os }}-openwrt-toolchain-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}
+
+      - name: Restore shared hostpkg cache (golang/cmake/python3 host tools)
+        id: restore_hostpkg_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/staging_dir/hostpkg
+          key: ${{ runner.os }}-openwrt-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          restore-keys: |
+            ${{ runner.os }}-openwrt-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}-
+            ${{ runner.os }}-openwrt-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-
 
       - name: Restore ccache
         id: restore_ccache
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
+            ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-
             ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-
             ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-openwrt-ccache-
@@ -260,9 +270,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.gocache
-          key: ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
+            ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-
             ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-openwrt-gocache-
 
@@ -718,7 +728,6 @@ jobs:
         with:
           path: |
             openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: ${{ steps.restore_toolchain_cache.outputs.cache-primary-key }}
 
@@ -770,6 +779,10 @@ jobs:
           if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
             echo "⚡ Toolchain cache hit! Refreshing staging stamps newer than .config to skip tools/toolchain rebuild..."
             find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
+          fi
+          if [ -d staging_dir/hostpkg/stamp ]; then
+            echo "⚡ Hostpkg cache restored! Refreshing hostpkg stamps to skip golang/cmake/python3 host rebuild..."
+            find staging_dir/hostpkg/stamp -type f -exec touch {} + 2>/dev/null || true
           fi
 
           echo "Starting build with ${JOBS} threads"
@@ -826,6 +839,13 @@ jobs:
         with:
           path: openwrt/dl
           key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
+
+      - name: Save shared hostpkg cache
+        if: success() && steps.restore_hostpkg_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/staging_dir/hostpkg
+          key: ${{ steps.restore_hostpkg_cache.outputs.cache-primary-key }}
 
       - name: Save ccache
         if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'

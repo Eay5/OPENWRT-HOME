@@ -124,7 +124,7 @@ jobs:
           if [ "${CONFIG_SYNC_MODE}" = "honk" ]; then
             EXTRA_BPF_PKGS="dwarves libbpf-dev"
           fi
-          sudo -E apt -y install antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          sudo -E apt -y --no-install-recommends install antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
             xorriso git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
             libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
@@ -158,6 +158,7 @@ jobs:
         run: |
           echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
           echo "ccache_scope=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "config_name=$(basename "${CONFIG_FILE}")" >> "$GITHUB_OUTPUT"
           tc_hash="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain 2>/dev/null | sha256sum | cut -c1-16)"
           echo "toolchain_hash=${tc_hash:-default}" >> "$GITHUB_OUTPUT"
           echo "Toolchain cache hash: ${tc_hash:-default}"
@@ -184,18 +185,27 @@ jobs:
         with:
           path: |
             openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: ${{ runner.os }}-lede-toolchain-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}
+
+      - name: Restore shared hostpkg cache (golang/cmake/python3 host tools)
+        id: restore_hostpkg_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt/staging_dir/hostpkg
+          key: ${{ runner.os }}-lede-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          restore-keys: |
+            ${{ runner.os }}-lede-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}-
+            ${{ runner.os }}-lede-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-
 
       - name: Restore ccache
         id: restore_ccache
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
+            ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-
             ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_SYNC_MODE }}-
             ${{ runner.os }}-lede-ccache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-lede-ccache-
@@ -205,9 +215,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.gocache
-          key: ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ env.CONFIG_FILE }}-
+            ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-
             ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-lede-gocache-
 
@@ -462,7 +472,7 @@ jobs:
           fi
           for i in 1 2 3 4 5; do
             echo "=== Download attempt $i/5 ==="
-            make download -j8 2>&1 | tee -a download.log && break
+            make download -j16 2>&1 | tee -a download.log && break
             find dl -path 'dl/go-mod-cache' -prune -o -type f -size -1024c -exec rm -f {} \;
             sleep 10
           done
@@ -472,10 +482,14 @@ jobs:
         run: |
           set -o pipefail
           cd openwrt
-          JOBS="$(nproc)"
+          JOBS=$(( $(nproc) + 1 ))
           if [ "${{ steps.restore_toolchain_cache.outputs.cache-hit }}" = "true" ]; then
             echo "⚡ Toolchain cache hit! Refreshing staging stamps newer than .config..."
             find staging_dir/host/stamp staging_dir/toolchain-*/stamp -type f -exec touch {} + 2>/dev/null || true
+          fi
+          if [ -d staging_dir/hostpkg/stamp ]; then
+            echo "⚡ Hostpkg cache restored! Refreshing hostpkg stamps to skip golang/cmake/python3 host rebuild..."
+            find staging_dir/hostpkg/stamp -type f -exec touch {} + 2>/dev/null || true
           fi
           echo "Starting LEDE 7.3 (${CONFIG_SYNC_MODE}) build with -j${JOBS} (fallback: make V=s -j1)..."
           if make -j"${JOBS}" GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee build.log; then
@@ -526,9 +540,15 @@ jobs:
         with:
           path: |
             openwrt/staging_dir/host
-            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: ${{ steps.restore_toolchain_cache.outputs.cache-primary-key }}
+
+      - name: Save shared hostpkg cache
+        if: success() && steps.restore_hostpkg_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/staging_dir/hostpkg
+          key: ${{ steps.restore_hostpkg_cache.outputs.cache-primary-key }}
 
       - name: Save ccache
         if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'
