@@ -266,6 +266,26 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	if [ ! -s /tmp/resolv.conf.d/resolv.conf.auto ]; then
 		printf "nameserver 223.5.5.5\nnameserver 119.29.29.29\n" > /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null || true
 	fi
+	# 若安装了 AdGuard Home，则自动构建三层解耦 DNS：AdGuardHome (:53) -> dnsmasq (:5354) -> HomeProxy (:5333) <-> SmartDNS (:6053)
+	if [ -x /usr/bin/AdGuardHome ] || [ -f /etc/config/adguardhome ]; then
+		uci -q set dhcp.@dnsmasq[0].port='5354'
+		uci -q set dhcp.@dnsmasq[0].dns_redirect='0'
+		mkdir -p /etc/adguardhome /var/adguardhome
+		rm -f /etc/adguardhome.yaml 2>/dev/null || true
+		chmod 0700 /var/adguardhome 2>/dev/null || true
+		if id adguardhome >/dev/null 2>&1; then
+			chown -R adguardhome:adguardhome /etc/adguardhome /var/adguardhome 2>/dev/null || true
+		fi
+		if [ -f /etc/config/adguardhome ]; then
+			uci -q set adguardhome.config.enabled='1'
+			uci -q set adguardhome.config.config='/etc/adguardhome/adguardhome.yaml'
+			uci -q set adguardhome.config.workdir='/var/adguardhome'
+			uci -q commit adguardhome
+		fi
+		if [ -x /etc/init.d/adguardhome ]; then
+			/etc/init.d/adguardhome enable >/dev/null 2>&1 || true
+		fi
+	fi
 	uci -q commit dhcp
 fi
 
@@ -334,6 +354,12 @@ if uci -q get homeproxy.config >/dev/null 2>&1; then
 	if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 		uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
 		uci -q commit dhcp
+	fi
+	# 挂载 HomeProxy <-> SmartDNS 自动联动钩子（HomeProxy 关闭时自动走 SmartDNS :6053，开启时由 :5333 独占接管）
+	if [ -f /usr/libexec/smartdns-dnsmasq-fallback.sh ]; then
+		chmod +x /usr/libexec/smartdns-dnsmasq-fallback.sh 2>/dev/null || true
+		/usr/libexec/smartdns-dnsmasq-fallback.sh patch-homeproxy
+		/usr/libexec/smartdns-dnsmasq-fallback.sh sync
 	fi
 fi
 

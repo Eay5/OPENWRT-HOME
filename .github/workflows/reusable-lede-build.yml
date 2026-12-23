@@ -316,11 +316,11 @@ jobs:
               ensure_config CONFIG_PACKAGE_smartdns-ui n
               ensure_config CONFIG_PACKAGE_luci-app-smartdns y
               ensure_config CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn y
+              ensure_config CONFIG_PACKAGE_adguardhome y
               if [ "${CONFIG_SYNC_MODE}" = "physical" ]; then
                 ensure_config CONFIG_PACKAGE_luci-app-upnp y
                 ensure_config CONFIG_PACKAGE_luci-i18n-upnp-zh-cn y
-                # 物理机主路由核心栈：AdGuardHome + SQM CAKE + Lucky + Docker + IPTV + 硬件监控/分区恢复
-                ensure_config CONFIG_PACKAGE_adguardhome y
+                # 物理机主路由核心栈：SQM CAKE + Lucky + Docker + IPTV + 硬件监控/分区恢复
                 ensure_config CONFIG_PACKAGE_luci-app-sqm y
                 ensure_config CONFIG_PACKAGE_luci-i18n-sqm-zh-cn y
                 ensure_config CONFIG_PACKAGE_sqm-scripts y
