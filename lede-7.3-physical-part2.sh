@@ -33,7 +33,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -d "${script_dir}/physical-files" ]; then
     mkdir -p files
     cp -a "${script_dir}/physical-files/." files/
-    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors 2>/dev/null || true
+    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors files/usr/libexec/smartdns-dnsmasq-fallback.sh 2>/dev/null || true
 fi
 
 # 彻底移除 hd-idle 硬盘休眠相关包

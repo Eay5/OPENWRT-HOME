@@ -132,8 +132,8 @@ uci -q set dhcp.pcdn_box2.dns='1'
 # 3. DNS 三层解耦串联架构 (AdGuard Home :53 -> dnsmasq :5354 -> HomeProxy :5333 -> SmartDNS :653)
 # ==============================================================================
 # 3.1 dnsmasq：监听 5354 承接 AdGuardHome 上游、DHCPv4 与 .lan 反查；
-#     HomeProxy 启动时通过 /tmp/dnsmasq.d 动态注入 no-resolv + 127.0.0.1#5333 独占接管；
-#     HomeProxy 未启动时走 resolv.conf.auto 保底，防止刚刷机或关闭代理时断网。
+#     HomeProxy 开启时通过 /tmp/dnsmasq.d 动态注入 no-resolv + 127.0.0.1#5333 独占接管；
+#     HomeProxy 关闭时由 smartdns-dnsmasq-fallback.sh 自动切回 SmartDNS (:653)，零抢答、零泄漏。
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q set dhcp.@dnsmasq[0].port='5354'
 	uci -q set dhcp.@dnsmasq[0].noresolv='0'
@@ -145,6 +145,12 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q del dhcp.@dnsmasq[0].server 2>/dev/null || true
 fi
 uci -q commit dhcp
+
+# 3.1.1 挂载 HomeProxy <-> SmartDNS 自动联动钩子（开机与开关代理自动对齐）
+if [ -x /usr/libexec/smartdns-dnsmasq-fallback.sh ]; then
+	/usr/libexec/smartdns-dnsmasq-fallback.sh patch-homeproxy
+	/usr/libexec/smartdns-dnsmasq-fallback.sh sync
+fi
 
 # 3.2 SmartDNS：统一缓存 (65536)、预取、乐观缓存与 5 条纯 IP 高速上游（关闭 tmpfs 无效持久化）
 if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
