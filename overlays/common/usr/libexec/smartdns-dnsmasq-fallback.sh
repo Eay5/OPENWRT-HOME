@@ -1,7 +1,7 @@
 #!/bin/sh
 # HomeProxy <-> SmartDNS 动态上游联动脚本
 # - HomeProxy 开启（bypass_mainland_china/custom/global）时：自动移除 SmartDNS 回退配置，由 HomeProxy (:5333) 独占接管 dnsmasq（零抢答、零泄漏）
-# - HomeProxy 关闭或未选节点时：自动写入 /tmp/dnsmasq.d/zz-smartdns-fallback.conf，使链路无缝切回 SmartDNS (:653 / :6053)
+# - HomeProxy 关闭或未选节点时：自动写入 /tmp/dnsmasq.d/zz-smartdns-fallback.conf，使链路无缝切回 SmartDNS (:653 / :653)
 
 DNSMASQ_CONF_DIR="$(uci -q get dhcp.@dnsmasq[0].confdir 2>/dev/null || echo /tmp/dnsmasq.d)"
 [ -n "$DNSMASQ_CONF_DIR" ] || DNSMASQ_CONF_DIR="/tmp/dnsmasq.d"
@@ -20,8 +20,8 @@ enable_fallback() {
 		return 2
 	fi
 
-	sd_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 6053)"
-	[ -n "$sd_port" ] || sd_port="6053"
+	sd_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 653)"
+	[ -n "$sd_port" ] || sd_port="653"
 
 	mkdir -p "$DNSMASQ_CONF_DIR"
 	expected="$(printf '# Auto-managed by smartdns-dnsmasq-fallback.sh (active when HomeProxy is stopped)\nno-poll\nno-resolv\nserver=127.0.0.1#%s\n' "$sd_port")"

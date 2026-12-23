@@ -143,7 +143,7 @@ detect_performance_defaults() {
         items+=("Kernel BTF")
     fi
 
-    items+=("SmartDNS-6053 Direct Link")
+    items+=("SmartDNS-653 Direct Link")
     items+=("dae0/dae0peer Queue Tuning")
 
     join_by_comma "${items[@]}"
@@ -151,7 +151,7 @@ detect_performance_defaults() {
 
 detect_proxy_stack() {
     if config_is_enabled CONFIG_PACKAGE_honk && config_is_enabled CONFIG_PACKAGE_luci-app-honk; then
-        echo "HONK (eBPF TC-bpf Engine) + Doona Web UI + SmartDNS 6053"
+        echo "HONK (eBPF TC-bpf Engine) + Doona Web UI + SmartDNS 653"
     else
         echo "not detected"
     fi
@@ -239,14 +239,14 @@ EOF
 chmod +x files/etc/uci-defaults/98-honk-ebpf-init
 
 # 在 99-system-performance 之后执行：
-# 1. 将 HONK 版本的 Dnsmasq (53) 直连本机 SmartDNS (127.0.0.1#6053)，消除 20ms 转发延迟
+# 1. 将 HONK 版本的 Dnsmasq (53) 直连本机 SmartDNS (127.0.0.1#653)，消除 20ms 转发延迟
 # 2. 自动把 /etc/honk/config.dae 与 system.dae 中的 Doona native_api.listen 同步为本机实际 LAN IP，
 #    并注册 hotplug 钩子，防止“打开 Doona”跳转到 127.0.0.1:9527
 cat << 'EOF' > files/etc/uci-defaults/99z-honk-dns-link
 #!/bin/sh
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q del dhcp.@dnsmasq[0].server 2>/dev/null || true
-	uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
+	uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#653'
 	uci -q set dhcp.@dnsmasq[0].noresolv='1'
 	uci -q commit dhcp
 fi
@@ -313,7 +313,7 @@ EOF
 chmod +x files/etc/hotplug.d/iface/99-honk-listen-sync
 
 # 4. 深度优化 Honk 与 SmartDNS 黄金搭配模板：
-#    - 国内 DNS (smartdns) 直接对接本地 SmartDNS (udp://127.0.0.1:6053)，享受 26万条内存缓存与国内大厂并发测速
+#    - 国内 DNS (smartdns) 直接对接本地 SmartDNS (udp://127.0.0.1:653)，享受 26万条内存缓存与国内大厂并发测速
 #    - 海外 DNS (googledoh / cfdoh) 采用纯 IP 免死锁 Google & Cloudflare DoH 走代理防污染（双公网 DoH 互备）
 #    - 屏蔽 HTTPS/SVCB (qtype https) 防止浏览器 ECH 绕过分流
 #    - 局域网私有域名 (geosite: private) 放行回退 (asis) 给 Dnsmasq 解析
@@ -363,8 +363,8 @@ group {
 
 dns {
     upstream {
-        # 对接本机 SmartDNS (6053端口)：承接国内域名并发测速与 26万条内存极速缓存
-        smartdns: '\''udp://127.0.0.1:6053'\'' -> direct
+        # 对接本机 SmartDNS (653端口)：承接国内域名并发测速与 26万条内存极速缓存
+        smartdns: '\''udp://127.0.0.1:653'\'' -> direct
         # 海外 DoH 双节点冗余：纯 IP + SNI 模式通过代理隧道解析，物理隔绝 GFW 抢答投毒
         googledoh: '\''https://8.8.8.8/dns-query?tls_server_name=dns.google'\'' -> proxy
         cfdoh: '\''https://1.1.1.1/dns-query?tls_server_name=cloudflare-dns.com'\'' -> proxy

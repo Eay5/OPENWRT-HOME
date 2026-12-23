@@ -63,7 +63,7 @@ cat << 'EOF' > files/etc/uci-defaults/99z-honk-dns-link
 #!/bin/sh
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	uci -q del dhcp.@dnsmasq[0].server 2>/dev/null || true
-	uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
+	uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#653'
 	uci -q set dhcp.@dnsmasq[0].noresolv='1'
 	uci -q commit dhcp
 fi
@@ -144,7 +144,7 @@ group {
 
 dns {
     upstream {
-        smartdns: 'udp://127.0.0.1:6053' -> direct
+        smartdns: 'udp://127.0.0.1:653' -> direct
         googledoh: 'https://8.8.8.8/dns-query?tls_server_name=dns.google' -> proxy
         cfdoh: 'https://1.1.1.1/dns-query?tls_server_name=cloudflare-dns.com' -> proxy
     }

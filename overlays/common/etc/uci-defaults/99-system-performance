@@ -266,7 +266,7 @@ if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
 	if [ ! -s /tmp/resolv.conf.d/resolv.conf.auto ]; then
 		printf "nameserver 223.5.5.5\nnameserver 119.29.29.29\n" > /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null || true
 	fi
-	# 若安装了 AdGuard Home，则自动构建三层解耦 DNS：AdGuardHome (:53) -> dnsmasq (:5354) -> HomeProxy (:5333) <-> SmartDNS (:6053)
+	# 若安装了 AdGuard Home，则自动构建三层解耦 DNS：AdGuardHome (:53) -> dnsmasq (:5354) -> HomeProxy (:5333) <-> SmartDNS (:653)
 	if [ -x /usr/bin/AdGuardHome ] || [ -f /etc/config/adguardhome ]; then
 		uci -q set dhcp.@dnsmasq[0].port='5354'
 		uci -q set dhcp.@dnsmasq[0].dns_redirect='0'
@@ -337,11 +337,11 @@ if [ -x /etc/init.d/odhcpd ]; then
 	/etc/init.d/odhcpd stop >/dev/null 2>&1 || true
 fi
 
-	# HomeProxy 出厂最佳预设（Redirect+TProxy 内核态零拷贝转发、大陆白名单、全端口代理、开启 DNS/RDRC 缓存，国外免死锁纯 IP DoH，国内 SmartDNS 6053）
+	# HomeProxy 出厂最佳预设（Redirect+TProxy 内核态零拷贝转发、大陆白名单、全端口代理、开启 DNS/RDRC 缓存，国外免死锁纯 IP DoH，国内 SmartDNS 653）
 if uci -q get homeproxy.config >/dev/null 2>&1; then
 	# 优化国外 DNS：采用纯 IP 格式的多重免死锁 DoH (8.8.8.8)，彻底消除冷启动与域名解析循环死锁
 	uci -q set homeproxy.config.dns_server='https://8.8.8.8/dns-query'
-	uci -q set homeproxy.config.china_dns_server='udp://127.0.0.1:6053'
+	uci -q set homeproxy.config.china_dns_server='udp://127.0.0.1:653'
 	uci -q set homeproxy.config.routing_mode='bypass_mainland_china'
 	uci -q set homeproxy.config.proxy_mode='redirect_tproxy'
 	uci -q set homeproxy.config.routing_port='all'
@@ -355,7 +355,7 @@ if uci -q get homeproxy.config >/dev/null 2>&1; then
 		uci -q set dhcp.@dnsmasq[0].confdir='/tmp/dnsmasq.d'
 		uci -q commit dhcp
 	fi
-	# 挂载 HomeProxy <-> SmartDNS 自动联动钩子（HomeProxy 关闭时自动走 SmartDNS :6053，开启时由 :5333 独占接管）
+	# 挂载 HomeProxy <-> SmartDNS 自动联动钩子（HomeProxy 关闭时自动走 SmartDNS :653，开启时由 :5333 独占接管）
 	if [ -f /usr/libexec/smartdns-dnsmasq-fallback.sh ]; then
 		chmod +x /usr/libexec/smartdns-dnsmasq-fallback.sh 2>/dev/null || true
 		/usr/libexec/smartdns-dnsmasq-fallback.sh patch-homeproxy
@@ -404,7 +404,7 @@ if uci -q get homeproxy.config >/dev/null 2>&1; then
 	}
 
 	# 1. 【国内顶尖科技公司公共 DNS】(纯科技大厂/无运营商劫持，用于直连/国内解析)
-	add_hp_dns "dns_smartdns_local" "本地 SmartDNS (127.0.0.1:6053)" "udp://127.0.0.1:6053"
+	add_hp_dns "dns_smartdns_local" "本地 SmartDNS (127.0.0.1:653)" "udp://127.0.0.1:653"
 	add_hp_dns "dns_alidns_udp"     "阿里公共 DNS (223.5.5.5 UDP)"   "udp://223.5.5.5:53"
 	add_hp_dns "dns_alidns_doh"     "阿里 DoH (223.5.5.5 HTTPS)"     "https://223.5.5.5/dns-query"
 	add_hp_dns "dns_alidns_dot"     "阿里 DoT (223.5.5.5 TLS)"       "tls://223.5.5.5:853"
@@ -471,7 +471,7 @@ uci -q commit firewall
 # 8. SmartDNS Full-RAM Performance Tuning (26.2万条纯内存极速响应，48小时乐观缓存，彻底隔离海外防投毒)
 if uci -q get smartdns.@smartdns[0] >/dev/null 2>&1; then
 	uci -q set smartdns.@smartdns[0].enabled='1'
-	uci -q set smartdns.@smartdns[0].port='6053'
+	uci -q set smartdns.@smartdns[0].port='653'
 	uci -q set smartdns.@smartdns[0].auto_set_dnsmasq='0'
 	uci -q set smartdns.@smartdns[0].tcp_server='1'
 	uci -q set smartdns.@smartdns[0].ipv6_server='0'

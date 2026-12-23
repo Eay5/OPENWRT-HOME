@@ -74,9 +74,9 @@ collect_report() {
 	fi
 	fw_tag="${fw_distro}-${fw_kver}"
 
-	# 自动探测 SmartDNS 实际监听端口 (Physical=653, VM=6053)
-	smartdns_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 6053)"
-	[ -z "$smartdns_port" ] && smartdns_port="6053"
+	# 自动探测 SmartDNS 实际监听端口 (Physical=653, VM=653)
+	smartdns_port="$(uci -q get smartdns.@smartdns[0].port 2>/dev/null || echo 653)"
+	[ -z "$smartdns_port" ] && smartdns_port="653"
 
 	echo "======================================================================"
 	echo "📊 [${host_name} | ${fw_distro} ${fw_kver}] 全链路运行性能、网络栈与全插件日志诊断报告 v2.3"

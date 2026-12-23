@@ -10,7 +10,7 @@ start() {
 	(
 		# 等待 SmartDNS 启动就绪 (最多等待 15 秒)
 		for i in $(seq 1 15); do
-			if nc -z 127.0.0.1 6053 >/dev/null 2>&1 || netstat -uln 2>/dev/null | grep -q ':6053 '; then
+			if nc -z 127.0.0.1 653 >/dev/null 2>&1 || netstat -uln 2>/dev/null | grep -q ':653 '; then
 				break
 			fi
 			sleep 1
