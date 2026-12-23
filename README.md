@@ -3,10 +3,10 @@
 [![ImmortalWrt](https://img.shields.io/badge/Source-ImmortalWrt%20Master-blue.svg)](https://github.com/immortalwrt/immortalwrt)
 [![LEDE](https://img.shields.io/badge/Source-coolsnowwolf%2Flede-teal.svg)](https://github.com/coolsnowwolf/lede)
 [![Kernel](https://img.shields.io/badge/Kernel-Linux%206.18%20LTS%20%7C%207.3-success.svg)](https://kernel.org/)
-[![Package Manager](https://img.shields.io/badge/Package%20Manager-APK%20%7C%20OPKG-orange.svg)](https://openwrt.org/)
+[![Package Manager](https://img.shields.io/badge/Package%20Manager-APK-orange.svg)](https://openwrt.org/)
 [![Firewall](https://img.shields.io/badge/Firewall-Firewall4%20(nftables)-red.svg)](https://openwrt.org/docs/guide-user/firewall/firewall_configuration)
 
-面向 **x86_64 物理主路由与虚拟机旁路由（Unraid / PVE / ESXi）** 的全自动高性能固件构建仓库，同时维护 **ImmortalWrt 6.18 LTS（原生 APK）** 与 **coolsnowwolf/lede 7.3（原生 OPKG）** 两套彻底解耦的独立编译体系。全系基于 **Firewall4 (`nftables`)** 架构，内置专属 **Argon 品牌视觉（独立 Logo / Favicon / 主题色）** 与 **「系统 -> 运行诊断与日志导出」(`openwrt-diag v2.3`)**。
+面向 **x86_64 物理主路由与虚拟机旁路由（Unraid / PVE / ESXi）** 的全自动高性能固件构建仓库，同时维护 **ImmortalWrt 6.18 LTS** 与 **coolsnowwolf/lede 7.3** 两套彻底解耦的独立编译体系。全系采用原生 **APK 包管理器** 与 **Firewall4 (`nftables`)** 架构，内置专属 **Argon 品牌视觉（独立 Logo / Favicon / 主题色）** 与 **「系统 -> 运行诊断与日志导出」(`openwrt-diag v2.3`)**。
 
 ---
 
@@ -21,7 +21,7 @@
 
 - **默认账号**：`root` / **无密码**（首次登录直接回车）
 - **默认主题**：全系默认 `Argon`（纯居中 Logo、自动替换浏览器标签页 Favicon，LEDE 已剔除旧 Design 主题）
-- **包管理器**：ImmortalWrt 系列使用原生 `apk` (`apk-tools` 3.x)；LEDE 系列使用原生 `opkg`
+- **包管理器**：全系统一原生 `apk`（`apk-tools` 3.x）
 - **诊断工具**：LuCI 菜单 **系统 -> 运行诊断与日志导出**（命令行：`openwrt-diag`，按固件与主机名独立命名导出文件）
 
 ---
@@ -37,7 +37,7 @@
 | **`6.18-lucky`** | **反代 / STUN 穿透网关**<br>(`EAY-lucky`) | **Lucky 大吉满血版**（默认 IP `192.168.0.245`）<br>已剔除代理、DDNS、KMS、FTP 等冗余组件，专注 100 万级并发连接、AES-NI 加速与 IPv6 双栈穿透。 |
 | **`6.18-honk`** | **eBPF 内核态透明代理**<br>(`EAY-honk`) | **HONK (eBPF + Doona Web UI)** + **SmartDNS (`:6053`)**<br>开启内核 BTF 与 TC eBPF 硬件级挂载分流，极致吞吐与超低延迟。 |
 
-### 2. LEDE 7.3 主线系列（`coolsnowwolf/lede` · 原生 `opkg`）
+### 2. LEDE 7.3 主线系列（`coolsnowwolf/lede` · 原生 `apk`）
 
 已全面跟进 `coolsnowwolf/lede` 主线 **Linux 7.3 内核**，与 ImmortalWrt 体系完全隔离、错峰编译，完整同步以上 4 个版本的插件精简、物理机实战配置与品牌视觉：
 
@@ -63,16 +63,16 @@
 
 ---
 
-## 💡 常用包管理命令对照
+## 💡 常用包管理命令（全系 `apk`）
 
-| 操作 | ImmortalWrt (`apk`) | LEDE (`opkg`) |
-| :--- | :--- | :--- |
-| 更新软件源索引 | `apk update` | `opkg update` |
-| 搜索软件包 | `apk search <keyword>` | `opkg find <keyword>` |
-| 在线安装软件包 | `apk add <pkg>` | `opkg install <pkg>` |
-| 安装本地包 | `apk add --allow-untrusted /tmp/xxx.apk` | `opkg install /tmp/xxx.ipk` |
-| 卸载软件包 | `apk del <pkg>` | `opkg remove <pkg>` |
-| 查看已安装包 | `apk list -I` | `opkg list-installed` |
+| 操作 | 命令 |
+| :--- | :--- |
+| 更新软件源索引 | `apk update` |
+| 搜索软件包 | `apk search <keyword>` |
+| 在线安装软件包 | `apk add <pkg>` |
+| 安装本地包 | `apk add --allow-untrusted /tmp/xxx.apk` |
+| 卸载软件包 | `apk del <pkg>` |
+| 查看已安装包 | `apk list -I` |
 
 ---
 

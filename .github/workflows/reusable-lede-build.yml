@@ -283,8 +283,9 @@ jobs:
           ensure_config CONFIG_TARGET_OPTIONS y
           ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v2"'
           ensure_config CONFIG_TESTING_KERNEL y
-          ensure_config CONFIG_USE_APK n
-          ensure_config CONFIG_PACKAGE_opkg y
+          ensure_config CONFIG_USE_APK y
+          ensure_config CONFIG_PACKAGE_opkg n
+          ensure_config CONFIG_PACKAGE_luci-i18n-opkg-zh-cn n
           ensure_config CONFIG_LUCI_LANG_zh_Hans y
           ensure_config CONFIG_LUCI_LANG_zh_CN y
           ensure_config CONFIG_PACKAGE_luci-i18n-base-zh-cn y
@@ -648,10 +649,10 @@ jobs:
           echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
 
           {
-            echo "## 📦 LEDE Linux ${KERNEL_VERSION} (${CONFIG_SYNC_MODE} · OPKG 原生版)"
+            echo "## 📦 LEDE Linux ${KERNEL_VERSION} (${CONFIG_SYNC_MODE} · APK 原生版)"
             echo "- **源码仓库**: https://github.com/coolsnowwolf/lede (\`${REPO_BRANCH}\`)"
             echo "- **内核版本**: Linux \`${KERNEL_VERSION}\`"
-            echo "- **包管理器**: LEDE 原生 \`opkg\`"
+            echo "- **包管理器**: 原生 \`apk\`"
             echo "- **内置工具**: 系统 -> 运行诊断与日志导出 (\`openwrt-diag\`)"
             echo "- **配置文件**: \`${CONFIG_FILE}\`"
             echo "- **构建时间**: ${BUILD_TIME_DISPLAY}"
