@@ -582,6 +582,12 @@ collect_report() {
 		fi
 	fi
 
+	if [ -s /etc/vnstat/cake-traffic.log ]; then
+		echo "--- SQM CAKE 历史周期采样日志 (每 10 分钟记录，最近 48 条 / 8 小时) ---"
+		head -n 1 /etc/vnstat/cake-traffic.log 2>/dev/null || true
+		tail -n +2 /etc/vnstat/cake-traffic.log 2>/dev/null | tail -n 48 || true
+	fi
+
 	if [ -r /proc/net/nf_conntrack ]; then
 		lease_src="/dev/null"
 		[ -r /tmp/dhcp.leases ] && lease_src="/tmp/dhcp.leases"

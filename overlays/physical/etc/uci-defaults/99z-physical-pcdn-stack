@@ -304,12 +304,33 @@ if [ -x /etc/init.d/igmpproxy ]; then
 	/etc/init.d/igmpproxy stop >/dev/null 2>&1 || true
 fi
 
-# 预设 vnstat 同时监控 pppoe-wan 与 eth0，确保 24 小时高峰时段统计开箱即有数据
+# 预设 vnstat 持久化至 NVMe 盘 (/etc/vnstat) 并监控 pppoe-wan，重启/刷机升级均不丢历史流量
+mkdir -p /etc/vnstat
+if [ -f /etc/vnstat.conf ]; then
+	sed -i 's|^[#[:space:]]*DatabaseDir.*|DatabaseDir "/etc/vnstat"|g' /etc/vnstat.conf 2>/dev/null || true
+	sed -i 's|^[#[:space:]]*SaveInterval.*|SaveInterval 5|g' /etc/vnstat.conf 2>/dev/null || true
+	sed -i 's|^[#[:space:]]*Interface.*|Interface "pppoe-wan"|g' /etc/vnstat.conf 2>/dev/null || true
+fi
 if uci -q get vnstat.@vnstat[0] >/dev/null 2>&1; then
 	uci -q del_list vnstat.@vnstat[0].interface='pppoe-wan' 2>/dev/null || true
 	uci -q add_list vnstat.@vnstat[0].interface='pppoe-wan'
 	uci -q commit vnstat
 	command -v vnstat >/dev/null 2>&1 && vnstat --add -i pppoe-wan >/dev/null 2>&1 || true
+fi
+if [ -x /etc/init.d/vnstat ]; then
+	/etc/init.d/vnstat enable >/dev/null 2>&1 || true
+	/etc/init.d/vnstat restart >/dev/null 2>&1 || true
+fi
+
+# 挂载每 10 分钟一次的 SQM CAKE 队列与 WAN 带宽历史采样日志 (/etc/vnstat/cake-traffic.log)
+if [ -f /usr/libexec/cake-traffic-logger.sh ]; then
+	chmod +x /usr/libexec/cake-traffic-logger.sh 2>/dev/null || true
+	mkdir -p /etc/crontabs
+	touch /etc/crontabs/root
+	sed -i '/cake-traffic-logger/d' /etc/crontabs/root 2>/dev/null || true
+	echo "*/10 * * * * /usr/libexec/cake-traffic-logger.sh # cake-traffic-logger" >> /etc/crontabs/root
+	/etc/init.d/cron enable >/dev/null 2>&1 || true
+	/etc/init.d/cron restart >/dev/null 2>&1 || true
 fi
 
 # ==============================================================================

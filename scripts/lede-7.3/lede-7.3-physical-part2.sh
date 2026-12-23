@@ -34,7 +34,7 @@ repo_root="$(cd "${script_dir}/../.." && pwd)"
 if [ -d "${repo_root}/overlays/physical" ]; then
     mkdir -p files
     cp -a "${repo_root}/overlays/physical/." files/
-    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors files/usr/libexec/smartdns-dnsmasq-fallback.sh 2>/dev/null || true
+    chmod +x files/etc/uci-defaults/99z-physical-pcdn-stack files/etc/init.d/performance-mode files/etc/init.d/dns-preload files/etc/board.d/99-default_network files/etc/hotplug.d/iface/99-physical-nic-tuning files/usr/libexec/rpcd/physical-sensors files/usr/libexec/smartdns-dnsmasq-fallback.sh files/usr/libexec/cake-traffic-logger.sh 2>/dev/null || true
 fi
 
 # 彻底移除 hd-idle 硬盘休眠相关包
