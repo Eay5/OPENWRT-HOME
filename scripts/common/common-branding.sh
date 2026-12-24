@@ -36,16 +36,20 @@ apply_firmware_branding() {
 
     echo "=== [Branding] 应用专属 Logo/Icon (${logo_base}) -> Hostname=${target_host}, Accent=${accent_hex:-default} ==="
 
-    # 1. 注入全局及 Argon 静态资源目录（/www/favicon.ico + /www/luci-static/argon/...）
+    # 1. 注入全局及 Argon 静态资源目录（/www/favicon.ico + /www/luci-static/argon/{branding,icon,img}/...）
     mkdir -p files/www/luci-static/argon/branding files/www/luci-static/argon/icon files/www/luci-static/argon/img
     cp -f "${ico_src}" files/www/favicon.ico
     cp -f "${ico_src}" files/www/luci-static/argon/favicon.ico
+    cp -f "${ico_src}" files/www/luci-static/argon/icon/favicon.ico
     cp -f "${ico_src}" files/www/luci-static/argon/branding/favicon.ico
     cp -f "${png_src}" files/www/luci-static/argon/branding/logo.png
     cp -f "${png_src}" files/www/luci-static/argon/branding/login-logo.png
     cp -f "${png_src}" files/www/luci-static/argon/branding/favicon.png
     cp -f "${png_src}" files/www/luci-static/argon/branding/browser-icon.png
     cp -f "${png_src}" files/www/luci-static/argon/img/brand-logo.png
+    for icon_png in favicon.png favicon-16x16.png favicon-32x32.png favicon-96x96.png apple-touch-icon.png android-chrome-192x192.png android-chrome-512x512.png ms-icon-144x144.png; do
+        cp -f "${png_src}" "files/www/luci-static/argon/icon/${icon_png}"
+    done
 
     # 2. 替换 package/luci-theme-argon 源码中的默认图标并动态适配 Argon v3 模板与品牌目录
     if [ -d "package/luci-theme-argon" ]; then
