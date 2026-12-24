@@ -1234,7 +1234,7 @@ jobs:
           KEEP_RELEASES: 60
         run: |
           python3 -c '
-          import json, os, subprocess
+          import json, os, subprocess, urllib.parse
           repo = os.environ["GITHUB_REPOSITORY"]
           keep = int(os.environ.get("KEEP_RELEASES", "60"))
           out = subprocess.check_output(["gh", "api", "--paginate", f"repos/{repo}/releases?per_page=100"], text=True)
@@ -1250,13 +1250,17 @@ jobs:
               releases.extend(obj)
               idx = end
           releases.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
-          print(f"Total releases: {len(releases)}, keeping newest {keep} sorted by time.")
-          for rel in releases[keep:]:
+          to_del = releases[keep:]
+          print(f"Total releases: {len(releases)}, keeping newest {keep}, cleaning {len(to_del)} older releases.")
+          deleted = 0
+          for rel in to_del:
               rid = rel["id"]
               tag = rel.get("tag_name", "")
-              created = rel.get("created_at", "")
-              print(f"Deleting old release: {tag} (id={rid}, created={created})")
-              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"], check=False)
+              r1 = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if r1.returncode == 0:
+                  deleted += 1
               if tag:
-                  subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{tag}"], check=False)
+                  qtag = urllib.parse.quote(tag, safe="")
+                  subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{qtag}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          print(f"Cleanup complete: deleted {deleted} old release(s).")
           '
