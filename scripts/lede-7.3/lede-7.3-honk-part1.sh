@@ -82,6 +82,8 @@ sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/smartdns/Make
 sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
+sed -i 's|^[[:space:]]*include .*rust-package\.mk.*|-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|g' package/smartdns/Makefile 2>/dev/null || true
+sed -i 's|PACKAGE_smartdns-ui:rust/host||g' package/smartdns/Makefile 2>/dev/null || true
 
 echo "=== [LEDE 7.3 HONK Part 1] 更新 Golang 与 v2ray-geodata ==="
 golang_branch="$(git ls-remote --heads https://github.com/sbwml/packages_lang_golang.git 2>/dev/null | grep -o 'refs/heads/[0-9]\+\.x' | sed 's#refs/heads/##' | sort -V | tail -n 1 || true)"

@@ -402,6 +402,9 @@ setup_common_feeds() {
         sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/smartdns/Makefile 2>/dev/null || true
         sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/luci-app-smartdns/Makefile 2>/dev/null || true
         sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/luci-app-smartdns/Makefile 2>/dev/null || true
+        # smartdns-ui 已禁用：将 rust-package.mk 改为可选包含并去除 rust/host 依赖，防止上游移除/迁移 lang/rust 导致编译直接报错中断
+        sed -i 's|^[[:space:]]*include .*rust-package\.mk.*|-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|g' package/smartdns/Makefile 2>/dev/null || true
+        sed -i 's|PACKAGE_smartdns-ui:rust/host||g' package/smartdns/Makefile 2>/dev/null || true
     fi
 
     # 动态获取 upstream sbwml/packages_lang_golang 最新分支，保持实时编译最新版本

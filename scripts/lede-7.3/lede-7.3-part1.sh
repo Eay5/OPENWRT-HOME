@@ -177,6 +177,8 @@ sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/smartdns/Make
 sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${smartdns_ver}/g" package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_HASH:=.*/PKG_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
 sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/g' package/smartdns/Makefile package/luci-app-smartdns/Makefile 2>/dev/null || true
+sed -i 's|^[[:space:]]*include .*rust-package\.mk.*|-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|g' package/smartdns/Makefile 2>/dev/null || true
+sed -i 's|PACKAGE_smartdns-ui:rust/host||g' package/smartdns/Makefile 2>/dev/null || true
 echo "SmartDNS pinned: ${smartdns_ver} (${smartdns_commit:0:8})"
 
 echo "=== [LEDE 7.3 Part 1] 更新 Golang 与 Sing-box 至最新稳定版 ==="
@@ -207,19 +209,19 @@ for singbox_mk in feeds/packages/net/sing-box/Makefile package/feeds/packages/si
 done
 echo "Sing-box pinned: v${singbox_tag} (GOAMD64=v3)"
 
-echo "=== [LEDE 7.3 Part 1] 同步 ImmortalWrt packages 最新 AdGuardHome ==="
+echo "=== [LEDE 7.3 Part 1] 同步 ImmortalWrt packages (master) 最新 AdGuardHome ==="
 agh_tmp="/tmp/immortalwrt-agh-$$"
 rm -rf "$agh_tmp" 2>/dev/null || true
-if git clone --depth 1 --filter=blob:none --sparse "https://github.com/immortalwrt/packages.git" "$agh_tmp" 2>/dev/null \
+if git clone --depth 1 -b master --filter=blob:none --sparse "https://github.com/immortalwrt/packages.git" "$agh_tmp" 2>/dev/null \
     && git -C "$agh_tmp" sparse-checkout set net/adguardhome 2>/dev/null \
     && [ -f "$agh_tmp/net/adguardhome/Makefile" ]; then
-    rm -rf feeds/packages/net/adguardhome package/feeds/packages/adguardhome 2>/dev/null || true
-    mkdir -p feeds/packages/net
-    cp -a "$agh_tmp/net/adguardhome" feeds/packages/net/adguardhome
-    agh_ver="$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/adguardhome/Makefile | cut -d= -f2 || true)"
-    echo "AdGuardHome synced from immortalwrt/packages: ${agh_ver:-unknown}"
+    rm -rf feeds/packages/net/adguardhome package/feeds/packages/adguardhome package/adguardhome 2>/dev/null || true
+    cp -a "$agh_tmp/net/adguardhome" package/adguardhome
+    sed -i 's|include \.\./\.\./lang/golang/golang-package\.mk|include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk|g' package/adguardhome/Makefile 2>/dev/null || true
+    agh_ver="$(grep -m1 '^PKG_VERSION:=' package/adguardhome/Makefile | cut -d= -f2 || true)"
+    echo "AdGuardHome synced from immortalwrt/packages (master) -> package/adguardhome: ${agh_ver:-unknown}"
 else
-    echo "WARNING: Failed to sync AdGuardHome from immortalwrt/packages, keeping LEDE feed version."
+    echo "WARNING: Failed to sync AdGuardHome from immortalwrt/packages (master), keeping LEDE feed version."
 fi
 rm -rf "$agh_tmp" 2>/dev/null || true
 
