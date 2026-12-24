@@ -1234,7 +1234,15 @@ jobs:
             release_title="🏷️【${custom_tag}】${release_title}"
           fi
 
-          tag="${{ inputs.release_tag_prefix }}v${KERNEL_SERIES}-$(date +"%Y.%m.%d-%H%M%S")"
+          # Tag 实时动态显示编译内核精确版本 (如 6.18.68)，并在填写自定义备注时显眼插入其中
+          kver="${KERNEL_VERSION:-${KERNEL_SERIES}}"
+          kver="${kver#v}"
+          safe_tag="$(printf '%s' "$custom_tag" | sed 's/[[:space:]]\+/-/g; s/[~^:?*\\/\[\]@{}"'\'']\+//g; s/\.\.\+/./g; s/^-//; s/-$//')"
+          if [ -n "$safe_tag" ]; then
+            tag="${{ inputs.release_tag_prefix }}v${kver}-${safe_tag}-$(date +"%Y.%m.%d-%H%M%S")"
+          else
+            tag="${{ inputs.release_tag_prefix }}v${kver}-$(date +"%Y.%m.%d-%H%M%S")"
+          fi
           echo "release_tag=${tag}" >> "$GITHUB_ENV"
           echo "RELEASE_TITLE=${release_title}" >> "$GITHUB_ENV"
 

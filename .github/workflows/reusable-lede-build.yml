@@ -672,7 +672,14 @@ jobs:
           if [ -n "$custom_tag" ]; then
             title="🏷️【${custom_tag}】${title}"
           fi
-          tag="${RELEASE_TAG_PREFIX}v${KERNEL_VERSION}-$(date +"%Y.%m.%d-%H%M%S")"
+          kver="${KERNEL_VERSION:-${KERNEL_SERIES}}"
+          kver="${kver#v}"
+          safe_tag="$(printf '%s' "$custom_tag" | sed 's/[[:space:]]\+/-/g; s/[~^:?*\\/\[\]@{}"'\'']\+//g; s/\.\.\+/./g; s/^-//; s/-$//')"
+          if [ -n "$safe_tag" ]; then
+            tag="${RELEASE_TAG_PREFIX}v${kver}-${safe_tag}-$(date +"%Y.%m.%d-%H%M%S")"
+          else
+            tag="${RELEASE_TAG_PREFIX}v${kver}-$(date +"%Y.%m.%d-%H%M%S")"
+          fi
           echo "RELEASE_TITLE=${title}" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
 
