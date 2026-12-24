@@ -57,12 +57,14 @@ apply_firmware_branding() {
         \) -exec cp -f "${png_src}" {} \; 2>/dev/null || true
 
         python3 - "${ico_src}" "${png_src}" "${logo_base}" "${accent_hex}" "${accent_rgb}" << 'PYEOF'
-import os, re, shutil, sys
+import hashlib, os, re, shutil, sys
 
 ico_src, png_src, logo_base, accent_hex, accent_rgb = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 argon_dir = "package/luci-theme-argon"
 branding_out = "files/www/luci-static/argon/branding"
 os.makedirs(branding_out, exist_ok=True)
+png_hash = hashlib.md5(open(png_src, "rb").read()).hexdigest()[:8]
+ico_hash = hashlib.md5(open(ico_src, "rb").read()).hexdigest()[:8]
 
 # 2.1 扫描 Argon 模板中所有引用的 branding/<filename> 并自动填充
 referenced = set()
@@ -85,12 +87,13 @@ for name in sorted(referenced):
 
 # 2.1.5 强制替换所有 Argon 模板（含 head.ut / header.ut / sysauth.ut）中的浏览器标签页 icon 声明，
 #       彻底移除旧版 Argon 默认 svg/png 图标引用并附加版本参数打破浏览器缓存
-ver_tag = logo_base.lower()
+ver_tag = f"{logo_base.lower()}-{ico_hash}"
+png_ver = f"{logo_base.lower()}-{png_hash}"
 icon_links_ut = (
     f'<link rel="icon" type="image/x-icon" href="{{{{ media }}}}/branding/favicon.ico?v={ver_tag}">\n'
     f'<link rel="shortcut icon" type="image/x-icon" href="{{{{ media }}}}/branding/favicon.ico?v={ver_tag}">\n'
-    f'<link rel="icon" type="image/png" href="{{{{ media }}}}/branding/favicon.png?v={ver_tag}">\n'
-    f'<link rel="apple-touch-icon" href="{{{{ media }}}}/branding/favicon.png?v={ver_tag}">'
+    f'<link rel="icon" type="image/png" href="{{{{ media }}}}/branding/favicon.png?v={png_ver}">\n'
+    f'<link rel="apple-touch-icon" href="{{{{ media }}}}/branding/favicon.png?v={png_ver}">'
 )
 icon_links_htm = icon_links_ut.replace("{{ media }}", "<%=media%>")
 icon_link_re = re.compile(
@@ -123,9 +126,9 @@ for root, _, files in os.walk(argon_dir):
             open(fp, "w", encoding="utf-8").write(new_text)
             print(f"  -> Replaced browser tab favicon links in {fp}")
 
-# 2.2 侧边栏（首页）与登录页彻底去掉重复的文字标题，按各自容器比例独立放大专属 Logo
-sidebar_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:68px;max-height:72px;max-width:195px;width:auto;display:block;margin:0 auto;object-fit:contain;">'
-login_logo_img = '<img src="{{ media }}/branding/logo.png" alt="logo" style="height:110px;max-height:120px;max-width:280px;width:auto;display:block;margin:0 auto;object-fit:contain;">'
+# 2.2 侧边栏（首页）与登录页彻底去掉重复的文字标题，按容器宽度自适应缩放（防止宽幅 Logo 左侧裁切），并附带文件哈希防浏览器缓存
+sidebar_logo_img = f'<img src="{{{{ media }}}}/branding/logo.png?v={png_ver}" alt="logo" style="width:100%;max-width:170px;height:auto;max-height:64px;display:block;margin:0 auto;object-fit:contain;">'
+login_logo_img = f'<img src="{{{{ media }}}}/branding/logo.png?v={png_ver}" alt="logo" style="width:100%;max-width:250px;height:auto;max-height:105px;display:block;margin:0 auto;object-fit:contain;">'
 
 for root, _, files in os.walk(argon_dir):
     for fn in files:
@@ -168,10 +171,10 @@ for root, _, files in os.walk(argon_dir):
             )
         css_patch = (
             '<style>'
-            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;font-size:0!important;padding:14px 10px 8px!important;height:auto!important;}'
-            '.main-left .sidenav-header .brand img{height:68px!important;max-height:72px!important;max-width:195px!important;width:auto!important;margin:0 auto!important;object-fit:contain!important;}'
-            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;text-align:center!important;font-size:0!important;margin-bottom:12px!important;height:auto!important;}'
-            '.login-page .login-container .brand img,.login-page .brand img{height:110px!important;max-height:120px!important;max-width:280px!important;width:auto!important;margin:0 auto!important;object-fit:contain!important;}'
+            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;box-sizing:border-box!important;font-size:0!important;padding:14px 14px 8px!important;margin:0!important;height:auto!important;overflow:visible!important;}'
+            '.main-left .sidenav-header .brand img{width:100%!important;max-width:170px!important;height:auto!important;max-height:64px!important;margin:0 auto!important;object-fit:contain!important;}'
+            '.login-page .login-container .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;box-sizing:border-box!important;padding:0 12px!important;text-align:center!important;font-size:0!important;margin:0 0 12px 0!important;height:auto!important;overflow:visible!important;}'
+            '.login-page .login-container .brand img,.login-page .brand img{width:100%!important;max-width:250px!important;height:auto!important;max-height:105px!important;margin:0 auto!important;object-fit:contain!important;}'
             '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
             + accent_css +
             '</style>'
