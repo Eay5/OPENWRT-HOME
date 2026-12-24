@@ -225,6 +225,16 @@ if [ -n "${accent_hex}" ] && uci -q get argon.@global[0] >/dev/null 2>&1; then
 	uci -q set argon.@global[0].dark_primary='${accent_hex}'
 	uci -q commit argon
 fi
+# 保留配置升级 (sysupgrade) 时 Argon 的 keep.d 会将旧版 branding/ 恢复并覆盖新固件图标，首启强制以 /rom 新固件为准
+if [ -d /rom/www/luci-static/argon/branding ]; then
+	mkdir -p /www/luci-static/argon/branding
+	cp -f /rom/www/luci-static/argon/branding/* /www/luci-static/argon/branding/ 2>/dev/null || true
+fi
+if [ -d /rom/www/luci-static/argon/icon ]; then
+	mkdir -p /www/luci-static/argon/icon
+	cp -f /rom/www/luci-static/argon/icon/* /www/luci-static/argon/icon/ 2>/dev/null || true
+fi
+[ -f /rom/www/favicon.ico ] && cp -f /rom/www/favicon.ico /www/favicon.ico 2>/dev/null || true
 exit 0
 EOF
     chmod +x files/etc/uci-defaults/99z-eay-hostname-norm
