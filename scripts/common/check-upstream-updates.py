@@ -21,15 +21,42 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 MANIFEST_TAG = "ota-manifests"
 STATE_ASSET = "upstream-state.json"
+# 非内核组件自动触发的防抖冷却时间（秒）：默认 3 小时，避免上游短时间连续推送导致反复重编
+COOLDOWN_SECONDS = int(os.environ.get("COOLDOWN_SECONDS", str(3 * 3600)))
 
 ALL_TARGETS = [
     "core_618", "proxy_618", "lucky_618", "honk_618",
     "core_73", "proxy_73", "lucky_73", "honk_73",
 ]
+
+# 目标标识 -> OTA profile 前缀（用于交叉核对已发布的 latest-<profile>-efi.json）
+TARGET_PROFILE_MAP = {
+    "core_618":  "eay-core-6.18",
+    "proxy_618": "eay-proxy-6.18",
+    "lucky_618": "eay-lucky-6.18",
+    "honk_618":  "eay-honk-6.18",
+    "core_73":   "eay-core-lede-7.3",
+    "proxy_73":  "eay-proxy-lede-7.3",
+    "lucky_73":  "eay-lucky-lede-7.3",
+    "honk_73":   "eay-honk-lede-7.3",
+}
+
+# 目标标识 -> 对应独立工作流名称关键词（用于检测手动/全编任务是否正在运行）
+TARGET_WORKFLOW_KEYWORDS = {
+    "core_618":  ["EAY-core (6.18)", "ALL全编 (6.18)"],
+    "proxy_618": ["EAY-proxy (6.18)", "ALL全编 (6.18)"],
+    "lucky_618": ["EAY-lucky (6.18)", "ALL全编 (6.18)"],
+    "honk_618":  ["EAY-honk (6.18)", "ALL全编 (6.18)"],
+    "core_73":   ["EAY-core (LEDE 7.3)", "ALL全编 (LEDE 7.3)"],
+    "proxy_73":  ["EAY-proxy (LEDE 7.3)", "ALL全编 (LEDE 7.3)"],
+    "lucky_73":  ["EAY-lucky (LEDE 7.3)", "ALL全编 (LEDE 7.3)"],
+    "honk_73":   ["EAY-honk (LEDE 7.3)", "ALL全编 (LEDE 7.3)"],
+}
 
 # 监控项中文名称映射（用于巡检日志与更新摘要）
 ITEM_LABELS = {
@@ -221,47 +248,174 @@ def write_output(key, value):
     print(f"OUTPUT: {key}={value}")
 
 
+def is_valid_value(key, val):
+    """过滤 GitHub 502/HTML 异常页面，避免网络抖动误判为版本变更"""
+    if not val or "<" in val or ">" in val or len(val) > 64:
+        return False
+    if key == "kernel_618":
+        return bool(re.match(r"^6\.18(\.[0-9]+)?$", val))
+    if key == "kernel_73":
+        return bool(re.match(r"^7\.3(\.[0-9]+)?$", val))
+    if key in ("homeproxy", "honk", "argon"):
+        return bool(re.match(r"^[0-9a-f]{7,40}$", val))
+    return True
+
+
+def get_active_workflow_names(repo):
+    """查询当前正在运行或排队中的工作流名称，避免与手动编译/全编重复撞车"""
+    names = []
+    cur_run_id = str(os.environ.get("GITHUB_RUN_ID", ""))
+    for status in ("in_progress", "queued"):
+        try:
+            r = subprocess.run(
+                ["gh", "api", f"repos/{repo}/actions/runs?status={status}&per_page=30"],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            if r.returncode != 0 or not r.stdout.strip():
+                continue
+            data = json.loads(r.stdout)
+            for run in data.get("workflow_runs", []):
+                if str(run.get("id", "")) == cur_run_id:
+                    continue
+                nm = run.get("name", "")
+                if nm:
+                    names.append(nm)
+        except Exception:
+            pass
+    return names
+
+
+def fetch_published_kernel(repo, target):
+    """读取该目标已发布到 ota-manifests 的最新内核版本，避免重复编同一内核"""
+    profile = TARGET_PROFILE_MAP.get(target, "")
+    if not profile:
+        return ""
+    url = f"https://github.com/{repo}/releases/download/{MANIFEST_TAG}/latest-{profile}-efi.json"
+    raw = fetch_raw(url, timeout=10)
+    if not raw:
+        return ""
+    try:
+        return str(json.loads(raw).get("kernel", "")).strip()
+    except Exception:
+        return ""
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     force_all = os.environ.get("FORCE_ALL", "false").lower() == "true"
     dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+    now_ts = int(time.time())
 
-    curr = collect_current_state()
+    raw_curr = collect_current_state()
+    curr = {k: (v if is_valid_value(k, v) else "") for k, v in raw_curr.items()}
     prev = load_prev_state(repo)
 
-    # 合并状态：如果某个字段本次网络偶发拉取失败，保留上次已知值，避免误触发
-    merged = dict(prev or {})
+    prev_meta = (prev or {}).get("_meta", {}) if isinstance(prev, dict) else {}
+    last_trig_map = dict(prev_meta.get("last_triggered", {}))
+
+    # 合并状态：仅用通过合法性校验的值覆盖
+    merged = {k: v for k, v in (prev or {}).items() if not k.startswith("_")}
     for k, v in curr.items():
         if v:
             merged[k] = v
 
-    triggered = set()
+    candidate_reasons = {t: [] for t in ALL_TARGETS}
+    kernel_changed_targets = set()
     changed_items = []
+    changed_keys = []
 
     if prev is None:
         print("首次运行巡检：已建立基准快照 (upstream-state.json)。")
         if force_all:
-            triggered.update(ALL_TARGETS)
+            for t in ALL_TARGETS:
+                candidate_reasons[t].append("手动强制触发全 8 版基线构建")
             changed_items.append("手动强制触发全 8 版基线构建")
     else:
         for k, new_v in curr.items():
             old_v = prev.get(k, "")
             if new_v and old_v and new_v != old_v:
                 label = ITEM_LABELS.get(k, k)
-                changed_items.append(f"{label}：{old_v} → {new_v}")
-                triggered.update(IMPACT_MAP.get(k, []))
+                desc = f"{label}：{old_v} → {new_v}"
+                changed_items.append(desc)
+                changed_keys.append(k)
+                for t in IMPACT_MAP.get(k, []):
+                    candidate_reasons[t].append(desc)
+                    if k in ("kernel_618", "kernel_73"):
+                        kernel_changed_targets.add(t)
         if force_all:
-            triggered.update(ALL_TARGETS)
+            for t in ALL_TARGETS:
+                candidate_reasons[t].append("手动强制触发全 8 版构建")
             changed_items.append("手动强制触发全 8 版构建")
+
+    # ==================== 多重防重复编译过滤 ====================
+    active_wfs = get_active_workflow_names(repo) if any(candidate_reasons.values()) else []
+    if active_wfs:
+        print(f"当前运行/排队中的其他工作流: {active_wfs}")
+
+    triggered = set()
+    deferred_targets = set()
+
+    for t in ALL_TARGETS:
+        reasons = candidate_reasons[t]
+        if not reasons:
+            continue
+        if force_all:
+            triggered.add(t)
+            continue
+
+        # 保护 1：若对应的独立工作流或全编工作流正在运行/排队，跳过本次避免撞车
+        kws = TARGET_WORKFLOW_KEYWORDS.get(t, [])
+        if any(any(kw in wf for kw in kws) for wf in active_wfs):
+            print(f"  [防重跳过] {t}: 检测到对应编译任务已在运行/排队中，延后至下次巡检")
+            deferred_targets.add(t)
+            continue
+
+        # 保护 2：若仅因内核变更触发，但 ota-manifests 里已发布该内核版本（如刚手动编过），跳过
+        is_kernel_only = (t in kernel_changed_targets) and all("内核" in r for r in reasons)
+        if is_kernel_only:
+            want_k = curr.get("kernel_618") if t.endswith("_618") else curr.get("kernel_73")
+            pub_k = fetch_published_kernel(repo, t)
+            if want_k and pub_k == want_k:
+                print(f"  [防重跳过] {t}: ota-manifests 已包含最新内核 Linux {pub_k}，无需重复编译")
+                continue
+
+        # 保护 3：非内核组件更新的冷却防抖（默认 3 小时内不重复自动触发同一固件；内核升级不受冷却限制）
+        if t not in kernel_changed_targets:
+            last_t = int(last_trig_map.get(t, 0) or 0)
+            elapsed = now_ts - last_t
+            if last_t > 0 and elapsed < COOLDOWN_SECONDS:
+                remain_min = max(1, (COOLDOWN_SECONDS - elapsed) // 60)
+                print(f"  [冷却防抖] {t}: 距上次自动编译仅 {elapsed // 60} 分钟，剩余冷却 {remain_min} 分钟（延后合并编译）")
+                deferred_targets.add(t)
+                continue
+
+        triggered.add(t)
+
+    # 若某个变更项有受影响目标被延后（运行中或冷却中），则暂不推进该变更项的快照版本，确保延后结束后自动补编
+    if prev is not None and deferred_targets:
+        for k in changed_keys:
+            if any(t in deferred_targets for t in IMPACT_MAP.get(k, [])):
+                merged[k] = prev.get(k, merged.get(k, ""))
+
+    for t in triggered:
+        last_trig_map[t] = now_ts
+    merged["_meta"] = {
+        "updated_at": now_ts,
+        "last_triggered": last_trig_map,
+    }
 
     if changed_items:
         print("=== 检测到上游更新 ===")
         for item in changed_items:
             print(f"  * {item}")
+        if triggered:
+            print(f"=== 本次放行触发编译 ({len(triggered)} 个): {', '.join(sorted(triggered))} ===")
+        else:
+            print("=== 所有候选目标均已触发防重复/冷却保护，本次不启动新编译 ===")
     else:
         print("=== 上游内核与核心组件均无变化，跳过本次编译 ===")
 
-    if not dry_run and (prev is None or changed_items):
+    if not dry_run and (prev is None or triggered or (changed_items and not deferred_targets)):
         save_state(repo, merged)
         print("已更新 ota-manifests/upstream-state.json。")
 
