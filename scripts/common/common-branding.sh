@@ -182,13 +182,24 @@ for root, _, files in os.walk(argon_dir):
         if '</head>' in new_text and '.brand-text,.brand-title' not in new_text:
             new_text = new_text.replace('</head>', css_patch + '\n</head>', 1)
             count += 1
-        elif '.brand-text,.brand-title' not in new_text and fn in ("header.ut", "header.htm"):
+        elif '.brand-text,.brand-title' not in new_text and fn in ("header.ut", "header.htm", "sysauth.ut", "sysauth.htm"):
             new_text = css_patch + '\n' + new_text
             count += 1
 
         if count > 0 and new_text != text:
             open(fp, "w", encoding="utf-8").write(new_text)
             print(f"  -> Replaced brand text with pure logo image in {fp}")
+
+# 2.3 将修改后的 Argon ucode 模板同步写入 files/usr/share/ucode/luci/template/themes/argon/，
+#     确保在最终 rootfs 打包时 100% 覆盖任何缓存或上游包中的原版模板
+tpl_src = os.path.join(argon_dir, "ucode", "template", "themes", "argon")
+if os.path.isdir(tpl_src):
+    tpl_dst = os.path.join("files", "usr", "share", "ucode", "luci", "template", "themes", "argon")
+    os.makedirs(tpl_dst, exist_ok=True)
+    for fn in os.listdir(tpl_src):
+        if fn.endswith(".ut"):
+            shutil.copyfile(os.path.join(tpl_src, fn), os.path.join(tpl_dst, fn))
+    print(f"  -> Mirrored patched Argon templates into {tpl_dst}")
 PYEOF
     fi
 
