@@ -353,6 +353,11 @@ jobs:
                 ensure_config CONFIG_PACKAGE_luci-app-udpxy y
                 ensure_config CONFIG_PACKAGE_luci-i18n-udpxy-zh-cn y
                 ensure_config CONFIG_PACKAGE_igmpproxy y
+                ensure_config CONFIG_PACKAGE_vnstat n
+                ensure_config CONFIG_PACKAGE_vnstat2 y
+                ensure_config CONFIG_PACKAGE_vnstati2 y
+                ensure_config CONFIG_PACKAGE_luci-app-vnstat2 y
+                ensure_config CONFIG_PACKAGE_luci-i18n-vnstat2-zh-cn y
                 ensure_config CONFIG_PACKAGE_smartmontools y
                 ensure_config CONFIG_PACKAGE_lm-sensors y
                 ensure_config CONFIG_PACKAGE_parted y
