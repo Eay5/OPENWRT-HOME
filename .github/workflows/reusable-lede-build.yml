@@ -1,4 +1,4 @@
-name: "⚙️ [模板] Reusable LEDE 7.3 Build"
+name: "🔧 [内部引擎 · 勿点] LEDE 7.3 公共构建模板"
 
 on:
   workflow_call:
