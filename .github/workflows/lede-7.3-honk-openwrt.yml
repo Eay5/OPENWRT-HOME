@@ -26,12 +26,6 @@ on:
         description: Runner label
         required: false
         default: "ubuntu-24.04"
-  schedule:
-    - cron: "50 19 * * *" # 北京时间 03:50 (与 ImmortalWrt 02:50 错峰)
-    - cron: "50 1 * * *"  # 北京时间 09:50
-    - cron: "50 5 * * *"  # 北京时间 13:50
-    - cron: "50 7 * * *"  # 北京时间 15:50
-    - cron: "50 10 * * *" # 北京时间 18:50
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

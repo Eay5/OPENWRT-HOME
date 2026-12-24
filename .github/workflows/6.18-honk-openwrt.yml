@@ -27,12 +27,6 @@ on:
         description: Runner label, for example ubuntu-24.04 or self-hosted
         required: false
         default: "ubuntu-24.04"
-  schedule:
-    - cron: "50 18 * * *" # 北京时间 每天凌晨 02:50 (UTC 18:50)
-    - cron: "50 0 * * *"  # 北京时间 每天上午 08:50 (UTC 00:50)
-    - cron: "50 4 * * *"  # 北京时间 每天中午 12:50 (UTC 04:50)
-    - cron: "50 6 * * *"  # 北京时间 每天下午 14:50 (UTC 06:50)
-    - cron: "50 9 * * *"  # 北京时间 每天下午 17:50 (UTC 09:50)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

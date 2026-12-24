@@ -275,6 +275,23 @@ jobs:
           printf '#!/bin/sh\nuci set luci.main.mediaurlbase=/luci-static/argon\nuci commit luci\nexit 0\n' > files/etc/uci-defaults/99-default-argon-theme
           chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
 
+      - name: Inject EAY-OTA client & Ed25519 public key
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          case "${CONFIG_SYNC_MODE}" in
+            physical)  ota_profile="eay-core-lede-${KERNEL_SERIES}";  ota_name="EAY-core (LEDE ${KERNEL_SERIES})" ;;
+            homeproxy) ota_profile="eay-proxy-lede-${KERNEL_SERIES}"; ota_name="EAY-proxy (LEDE ${KERNEL_SERIES})" ;;
+            lucky)     ota_profile="eay-lucky-lede-${KERNEL_SERIES}"; ota_name="EAY-lucky (LEDE ${KERNEL_SERIES})" ;;
+            honk)      ota_profile="eay-honk-lede-${KERNEL_SERIES}";  ota_name="EAY-honk (LEDE ${KERNEL_SERIES})" ;;
+            *)         ota_profile="eay-${CONFIG_SYNC_MODE}-lede-${KERNEL_SERIES}"; ota_name="EAY-${CONFIG_SYNC_MODE} (LEDE ${KERNEL_SERIES})" ;;
+          esac
+          ota_ts="$(date +"%Y%m%d%H%M%S")"
+          echo "OTA_PROFILE=${ota_profile}" >> "$GITHUB_ENV"
+          echo "OTA_BUILD_TS=${ota_ts}" >> "$GITHUB_ENV"
+          cd openwrt
+          bash "$GITHUB_WORKSPACE/scripts/common/common-ota.sh" "${ota_profile}" "${ota_name}" "${{ github.repository }}" "${ota_ts}"
+
       - name: Sync config
         run: |
           cd openwrt
@@ -719,6 +736,15 @@ jobs:
           files: |
             ${{ env.FIRMWARE }}/*
 
+      - name: Publish signed EAY-OTA manifest
+        if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          CUSTOM_TAG: ${{ inputs.custom_firmware_tag }}
+        run: |
+          python3 scripts/common/publish-ota-manifest.py
+
       - name: Delete old releases (keep newest 60 by time)
         if: env.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
         env:
@@ -741,6 +767,7 @@ jobs:
               obj, end = dec.raw_decode(out, idx)
               releases.extend(obj)
               idx = end
+          releases = [r for r in releases if r.get("tag_name") != "ota-manifests"]
           releases.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
           to_del = releases[keep:]
           print(f"Total releases: {len(releases)}, keeping newest {keep}, cleaning {len(to_del)} older releases.")

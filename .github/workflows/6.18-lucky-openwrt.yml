@@ -27,12 +27,6 @@ on:
         description: Runner label, for example ubuntu-24.04 or self-hosted
         required: false
         default: "ubuntu-24.04"
-  schedule:
-    - cron: "40 18 * * *" # 北京时间 每天凌晨 02:40 (UTC 18:40)
-    - cron: "40 0 * * *"  # 北京时间 每天上午 08:40 (UTC 00:40)
-    - cron: "40 4 * * *"  # 北京时间 每天中午 12:40 (UTC 04:40)
-    - cron: "40 6 * * *"  # 北京时间 每天下午 14:40 (UTC 06:40)
-    - cron: "40 9 * * *"  # 北京时间 每天下午 17:40 (UTC 09:40)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -325,6 +319,18 @@ jobs:
           cd openwrt
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
+
+      - name: Inject EAY-OTA client & Ed25519 public key
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          ota_profile="eay-lucky-${KERNEL_SERIES}"
+          ota_name="EAY-lucky (${KERNEL_SERIES})"
+          ota_ts="$(date +"%Y%m%d%H%M%S")"
+          echo "OTA_PROFILE=${ota_profile}" >> "$GITHUB_ENV"
+          echo "OTA_BUILD_TS=${ota_ts}" >> "$GITHUB_ENV"
+          cd openwrt
+          bash "$GITHUB_WORKSPACE/scripts/common/common-ota.sh" "${ota_profile}" "${ota_name}" "${{ github.repository }}" "${ota_ts}"
 
       - name: Sync config
         run: |
@@ -1220,6 +1226,16 @@ jobs:
             ${{ env.FIRMWARE }}/*
             ${{ github.workspace }}/release.txt
 
+      - name: Publish signed EAY-OTA manifest
+        if: env.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          RELEASE_TAG: ${{ env.release_tag }}
+          CUSTOM_TAG: ${{ github.event.inputs.custom_name || '' }}
+        run: |
+          python3 scripts/common/publish-ota-manifest.py
+
       - name: Delete old workflow runs
         if: always() && !cancelled()
         uses: Mattraks/delete-workflow-runs@v2
@@ -1249,6 +1265,7 @@ jobs:
               obj, end = dec.raw_decode(out, idx)
               releases.extend(obj)
               idx = end
+          releases = [r for r in releases if r.get("tag_name") != "ota-manifests"]
           releases.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
           to_del = releases[keep:]
           print(f"Total releases: {len(releases)}, keeping newest {keep}, cleaning {len(to_del)} older releases.")

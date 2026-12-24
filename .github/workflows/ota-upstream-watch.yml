@@ -1,0 +1,211 @@
+name: "🔍 智能巡检自动编译 (全8版)"
+
+on:
+  schedule:
+    - cron: "15 */4 * * *" # 每 4 小时自动巡检一次上游内核与核心组件（耗时约 15 秒）
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "强制触发全部 8 个固件编译 (默认 false，仅检测有变化项)"
+        required: true
+        type: boolean
+        default: false
+      dry_run:
+        description: "仅演练巡检结果，不实际触发编译"
+        required: true
+        type: boolean
+        default: false
+      runner:
+        description: "构建 Runner 标签"
+        required: false
+        default: "ubuntu-24.04"
+
+concurrency:
+  group: ota-upstream-watch-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  check:
+    name: "巡检上游内核与核心组件"
+    runs-on: ubuntu-latest
+    outputs:
+      core_618: ${{ steps.scan.outputs.core_618 }}
+      proxy_618: ${{ steps.scan.outputs.proxy_618 }}
+      lucky_618: ${{ steps.scan.outputs.lucky_618 }}
+      honk_618: ${{ steps.scan.outputs.honk_618 }}
+      core_73: ${{ steps.scan.outputs.core_73 }}
+      proxy_73: ${{ steps.scan.outputs.proxy_73 }}
+      lucky_73: ${{ steps.scan.outputs.lucky_73 }}
+      honk_73: ${{ steps.scan.outputs.honk_73 }}
+      auto_tag: ${{ steps.scan.outputs.auto_tag }}
+      summary: ${{ steps.scan.outputs.summary }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check upstream kernels & core components
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_ALL: ${{ github.event.inputs.force_all || 'false' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          python3 scripts/common/check-upstream-updates.py
+
+  # ==================== ImmortalWrt 6.18 系列 ====================
+  core-618:
+    name: "🚀 EAY-core (6.18)"
+    needs: check
+    if: needs.check.outputs.core_618 == 'true'
+    uses: ./.github/workflows/reusable-openwrt-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/immortalwrt-6.18/6.18-physical.config
+      diy_p1_sh: scripts/immortalwrt-6.18/6.18-physical-part1.sh
+      diy_p2_sh: scripts/immortalwrt-6.18/6.18-physical-part2.sh
+      kernel_series: "6.18"
+      firmware_artifact_prefix: EAY-core-ImmortalWrt-6.18
+      bin_artifact_prefix: ImmortalWrt_bin-Physical
+      release_tag_prefix: "EAY-core-"
+      release_title_template: "🚀 [EAY-core] ImmortalWrt {{kernel}} [物理机 · Intel/RTL 2.5G主路由]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+      extra_feed_packages: pcre2 luci-app-homeproxy sing-box smartdns luci-app-smartdns sing-geoip sing-geosite lucky luci-app-lucky
+      config_sync_mode: homeproxy
+      repo_branch: master
+
+  proxy-618:
+    name: "🛡️ EAY-proxy (6.18)"
+    needs: check
+    if: needs.check.outputs.proxy_618 == 'true'
+    uses: ./.github/workflows/reusable-openwrt-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/immortalwrt-6.18/6.18.config
+      diy_p1_sh: scripts/immortalwrt-6.18/6.18-part1.sh
+      diy_p2_sh: scripts/immortalwrt-6.18/6.18-part2.sh
+      kernel_series: "6.18"
+      firmware_artifact_prefix: EAY-proxy-ImmortalWrt-6.18
+      bin_artifact_prefix: ImmortalWrt_bin-HomeProxy
+      release_tag_prefix: "EAY-proxy-"
+      release_title_template: "🛡️ [EAY-proxy] ImmortalWrt {{kernel}} [HomeProxy · 旁路由]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+      extra_feed_packages: pcre2 luci-app-homeproxy sing-box smartdns luci-app-smartdns sing-geoip sing-geosite
+      config_sync_mode: homeproxy
+      repo_branch: master
+
+  lucky-618:
+    name: "🌐 EAY-lucky (6.18)"
+    needs: check
+    if: needs.check.outputs.lucky_618 == 'true'
+    uses: ./.github/workflows/reusable-openwrt-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/immortalwrt-6.18/6.18-lucky.config
+      diy_p1_sh: scripts/immortalwrt-6.18/6.18-lucky-part1.sh
+      diy_p2_sh: scripts/immortalwrt-6.18/6.18-lucky-part2.sh
+      kernel_series: "6.18"
+      firmware_artifact_prefix: EAY-lucky-ImmortalWrt-6.18
+      bin_artifact_prefix: ImmortalWrt_bin-Lucky
+      release_tag_prefix: "EAY-lucky-"
+      release_title_template: "🌐 [EAY-lucky] ImmortalWrt {{kernel}} [Lucky · 内网穿透网关]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+      extra_feed_packages: lucky luci-app-lucky
+      config_sync_mode: lucky
+      repo_branch: master
+
+  honk-618:
+    name: "⚡ EAY-honk (6.18)"
+    needs: check
+    if: needs.check.outputs.honk_618 == 'true'
+    uses: ./.github/workflows/reusable-openwrt-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/immortalwrt-6.18/6.18-honk.config
+      diy_p1_sh: scripts/immortalwrt-6.18/6.18-honk-part1.sh
+      diy_p2_sh: scripts/immortalwrt-6.18/6.18-honk-part2.sh
+      kernel_series: "6.18"
+      firmware_artifact_prefix: EAY-honk-ImmortalWrt-6.18
+      bin_artifact_prefix: ImmortalWrt_bin-Honk
+      release_tag_prefix: "EAY-honk-"
+      release_title_template: "⚡ [EAY-honk] ImmortalWrt {{kernel}} [HONK · eBPF透明代理]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+      extra_feed_packages: smartdns luci-app-smartdns
+      config_sync_mode: honk
+      repo_branch: master
+
+  # ==================== LEDE 7.3 (APK) 系列 ====================
+  core-73:
+    name: "🚀 EAY-core (LEDE 7.3)"
+    needs: check
+    if: needs.check.outputs.core_73 == 'true'
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/lede-7.3/lede-7.3-physical.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-physical-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-physical-part2.sh
+      config_sync_mode: physical
+      firmware_artifact_prefix: EAY-core-LEDE-7.3
+      release_tag_prefix: "EAY-core-LEDE-"
+      release_title_template: "🚀 [EAY-core] LEDE {{kernel}} [物理机 · Intel/RTL 2.5G主路由]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+
+  proxy-73:
+    name: "🛡️ EAY-proxy (LEDE 7.3)"
+    needs: check
+    if: needs.check.outputs.proxy_73 == 'true'
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/lede-7.3/lede-7.3.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-part2.sh
+      config_sync_mode: homeproxy
+      firmware_artifact_prefix: EAY-proxy-LEDE-7.3
+      release_tag_prefix: "EAY-proxy-LEDE-"
+      release_title_template: "🛡️ [EAY-proxy] LEDE {{kernel}} [HomeProxy · 旁路由]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+
+  lucky-73:
+    name: "🌐 EAY-lucky (LEDE 7.3)"
+    needs: check
+    if: needs.check.outputs.lucky_73 == 'true'
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/lede-7.3/lede-7.3-lucky.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-lucky-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-lucky-part2.sh
+      config_sync_mode: lucky
+      firmware_artifact_prefix: EAY-lucky-LEDE-7.3
+      release_tag_prefix: "EAY-lucky-LEDE-"
+      release_title_template: "🌐 [EAY-lucky] LEDE {{kernel}} [Lucky · 内网穿透网关]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}
+
+  honk-73:
+    name: "⚡ EAY-honk (LEDE 7.3)"
+    needs: check
+    if: needs.check.outputs.honk_73 == 'true'
+    uses: ./.github/workflows/reusable-lede-build.yml
+    secrets: inherit
+    with:
+      runner: ${{ github.event.inputs.runner || 'ubuntu-24.04' }}
+      config_file: configs/lede-7.3/lede-7.3-honk.config
+      diy_p1_sh: scripts/lede-7.3/lede-7.3-honk-part1.sh
+      diy_p2_sh: scripts/lede-7.3/lede-7.3-honk-part2.sh
+      config_sync_mode: honk
+      firmware_artifact_prefix: EAY-honk-LEDE-7.3
+      release_tag_prefix: "EAY-honk-LEDE-"
+      release_title_template: "⚡ [EAY-honk] LEDE {{kernel}} [HONK · eBPF透明代理]{{custom_tag}} {{build_time}}"
+      custom_firmware_tag: ${{ needs.check.outputs.auto_tag }}

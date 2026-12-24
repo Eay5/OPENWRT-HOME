@@ -372,12 +372,38 @@ jobs:
 
       - name: Load custom config
         run: |
-          [ -e overlays/common ] && cp -a overlays/common openwrt/files
+          if [ "${CONFIG_SYNC_MODE}" = "lucky" ]; then
+            [ -e overlays/lucky ] && cp -a overlays/lucky openwrt/files
+          else
+            [ -e overlays/common ] && cp -a overlays/common openwrt/files
+          fi
           [ -e "$CONFIG_FILE" ] && mv "$CONFIG_FILE" openwrt/.config
           chmod +x "$DIY_P2_SH"
           cd openwrt
           "$GITHUB_WORKSPACE/$DIY_P2_SH"
           chmod -R +x files/etc/init.d/ files/etc/uci-defaults/ files/etc/board.d/ files/usr/bin/ 2>/dev/null || true
+
+      - name: Inject EAY-OTA client & Ed25519 public key
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          cfg_base="$(basename "${CONFIG_FILE}")"
+          if [ "${cfg_base}" = "6.18-physical.config" ]; then
+            ota_profile="eay-core-${KERNEL_SERIES}"
+            ota_name="EAY-core (${KERNEL_SERIES})"
+          else
+            case "${CONFIG_SYNC_MODE}" in
+              homeproxy) ota_profile="eay-proxy-${KERNEL_SERIES}"; ota_name="EAY-proxy (${KERNEL_SERIES})" ;;
+              lucky)     ota_profile="eay-lucky-${KERNEL_SERIES}"; ota_name="EAY-lucky (${KERNEL_SERIES})" ;;
+              honk)      ota_profile="eay-honk-${KERNEL_SERIES}";  ota_name="EAY-honk (${KERNEL_SERIES})" ;;
+              *)         ota_profile="eay-${CONFIG_SYNC_MODE}-${KERNEL_SERIES}"; ota_name="EAY-${CONFIG_SYNC_MODE} (${KERNEL_SERIES})" ;;
+            esac
+          fi
+          ota_ts="$(date +"%Y%m%d%H%M%S")"
+          echo "OTA_PROFILE=${ota_profile}" >> "$GITHUB_ENV"
+          echo "OTA_BUILD_TS=${ota_ts}" >> "$GITHUB_ENV"
+          cd openwrt
+          bash "$GITHUB_WORKSPACE/scripts/common/common-ota.sh" "${ota_profile}" "${ota_name}" "${{ github.repository }}" "${ota_ts}"
 
       - name: Sync config
         run: |
@@ -1305,6 +1331,16 @@ jobs:
             ${{ env.FIRMWARE }}/*
             ${{ github.workspace }}/release.txt
 
+      - name: Publish signed EAY-OTA manifest
+        if: env.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          RELEASE_TAG: ${{ env.release_tag }}
+          CUSTOM_TAG: ${{ inputs.custom_firmware_tag }}
+        run: |
+          python3 scripts/common/publish-ota-manifest.py
+
       - name: Delete old workflow runs
         if: always() && !cancelled()
         uses: Mattraks/delete-workflow-runs@v2
@@ -1334,6 +1370,7 @@ jobs:
               obj, end = dec.raw_decode(out, idx)
               releases.extend(obj)
               idx = end
+          releases = [r for r in releases if r.get("tag_name") != "ota-manifests"]
           releases.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
           to_del = releases[keep:]
           print(f"Total releases: {len(releases)}, keeping newest {keep}, cleaning {len(to_del)} older releases.")
