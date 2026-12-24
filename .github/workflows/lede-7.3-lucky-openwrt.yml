@@ -1,4 +1,4 @@
-name: Build 7.3 LEDE (LUCKY)
+name: "🌐 [EAY-lucky] LEDE 7.3 Lucky穿透网关"
 
 on:
   workflow_dispatch:

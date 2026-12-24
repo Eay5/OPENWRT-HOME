@@ -1,4 +1,4 @@
-name: Build All 6.18 ImmortalWrt (多版本并发编译)
+name: "📦 [ALL] ImmortalWrt 6.18 全系列并发编译"
 
 on:
   repository_dispatch:

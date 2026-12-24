@@ -1,4 +1,4 @@
-name: Build 6.18 ImmortalWrt LUCKY
+name: "🌐 [EAY-lucky] ImmortalWrt 6.18 Lucky穿透网关"
 
 on:
   repository_dispatch:

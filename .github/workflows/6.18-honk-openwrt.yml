@@ -1,4 +1,4 @@
-name: Build 6.18 ImmortalWrt HONK
+name: "⚡ [EAY-honk] ImmortalWrt 6.18 HONK eBPF版"
 
 on:
   repository_dispatch:

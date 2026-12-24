@@ -1,4 +1,4 @@
-name: Build 7.3 LEDE (x86 Physical 2.5G)
+name: "🚀 [EAY-core] LEDE 7.3 物理主路由"
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: Build 6.18 ImmortalWrt
+name: "🛡️ [EAY-proxy] ImmortalWrt 6.18 代理旁路由"
 
 on:
   repository_dispatch:

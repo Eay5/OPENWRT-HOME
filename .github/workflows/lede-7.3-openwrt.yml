@@ -1,4 +1,4 @@
-name: Build 7.3 LEDE (HomeProxy)
+name: "🛡️ [EAY-proxy] LEDE 7.3 代理旁路由"
 
 on:
   workflow_dispatch:

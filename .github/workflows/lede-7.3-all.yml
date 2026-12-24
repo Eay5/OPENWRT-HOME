@@ -1,4 +1,4 @@
-name: Build ALL 7.3 LEDE Firmwares
+name: "📦 [ALL] LEDE 7.3 全系列并发编译"
 
 on:
   workflow_dispatch:

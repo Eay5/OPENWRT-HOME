@@ -1,4 +1,4 @@
-name: Build 7.3 LEDE (HONK eBPF)
+name: "⚡ [EAY-honk] LEDE 7.3 HONK eBPF版"
 
 on:
   workflow_dispatch:

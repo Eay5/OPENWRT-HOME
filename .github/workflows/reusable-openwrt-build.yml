@@ -1,4 +1,4 @@
-name: Reusable OpenWrt Build
+name: "⚙️ [模板] Reusable ImmortalWrt 6.18 Build"
 
 on:
   workflow_call:

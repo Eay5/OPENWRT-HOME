@@ -1,4 +1,4 @@
-name: Reusable LEDE 7.3 Build
+name: "⚙️ [模板] Reusable LEDE 7.3 Build"
 
 on:
   workflow_call:
