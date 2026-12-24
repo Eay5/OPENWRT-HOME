@@ -15,6 +15,7 @@ EAY-OTA 上游内核与核心组件版本巡检脚本（~15 秒轻量运行，�
   11. firewall4 / dnsmasq (immortalwrt/immortalwrt & coolsnowwolf/lede)
 - 状态快照保存在固定 Release `ota-manifests` 的 `upstream-state.json`，零污染 Git 历史。
 """
+import concurrent.futures
 import json
 import os
 import re
@@ -177,29 +178,42 @@ def git_latest_tag(repo_url, pattern, exclude=None):
 
 
 def collect_current_state():
-    print("=== 正在巡检上游内核与核心组件版本 ===")
-    state = {
-        "kernel_618":  parse_kernel_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/kernel-6.18", "6.18"),
-        "kernel_73":   parse_kernel_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3", "7.3"),
-        "sing_box":    parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/sing-box/Makefile"),
-        "adguardhome": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/adguardhome/Makefile"),
-        "homeproxy":   git_ls_head("https://github.com/immortalwrt/homeproxy.git", "refs/heads/master"),
-        "smartdns":    git_latest_tag("https://github.com/PikuZheng/smartdns.git", r"^1\.[0-9]+\.v[0-9.]+$", exclude="canary"),
-        "lucky":       git_latest_tag("https://github.com/gdy666/lucky.git", r"^v[0-9.]+$"),
-        "honk":        git_ls_head("https://github.com/kenzok8/openwrt-honk.git", "refs/heads/main"),
-        "argon":       git_ls_head("https://github.com/jerrykuku/luci-theme-argon.git", "refs/heads/master"),
-        "dockerd_618": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/utils/dockerd/Makefile"),
-        "dockerd_73":  parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/packages/master/utils/dockerd/Makefile"),
-        "r8125_73":    parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8125/Makefile"),
-        "r8126_73":    parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8126/Makefile"),
-        "fw4_618":     parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
-        "dnsmasq_618": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/services/dnsmasq/Makefile"),
-        "fw4_73":      parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
-        "dnsmasq_73":  parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile"),
+    print("=== 正在并发巡检上游内核与核心组件版本 ===")
+    tasks = {
+        "kernel_618":  lambda: parse_kernel_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/kernel-6.18", "6.18"),
+        "kernel_73":   lambda: parse_kernel_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3", "7.3"),
+        "sing_box":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/sing-box/Makefile"),
+        "adguardhome": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/adguardhome/Makefile"),
+        "homeproxy":   lambda: git_ls_head("https://github.com/immortalwrt/homeproxy.git", "refs/heads/master"),
+        "smartdns":    lambda: git_latest_tag("https://github.com/PikuZheng/smartdns.git", r"^1\.[0-9]+\.v[0-9.]+$", exclude="canary"),
+        "lucky":       lambda: git_latest_tag("https://github.com/gdy666/lucky.git", r"^v[0-9.]+$"),
+        "honk":        lambda: git_ls_head("https://github.com/kenzok8/openwrt-honk.git", "refs/heads/main"),
+        "argon":       lambda: git_ls_head("https://github.com/jerrykuku/luci-theme-argon.git", "refs/heads/master"),
+        "dockerd_618": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/utils/dockerd/Makefile"),
+        "dockerd_73":  lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/packages/master/utils/dockerd/Makefile"),
+        "r8125_73":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8125/Makefile"),
+        "r8126_73":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8126/Makefile"),
+        "fw4_618":     lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
+        "dnsmasq_618": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/services/dnsmasq/Makefile"),
+        "fw4_73":      lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
+        "dnsmasq_73":  lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile"),
     }
-    for k, v in state.items():
-        print(f"  {k:12s} = {v or '(fetch failed)'}")
-    return state
+    state = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        future_map = {pool.submit(fn): key for key, fn in tasks.items()}
+        for fut in concurrent.futures.as_completed(future_map):
+            key = future_map[fut]
+            try:
+                state[key] = fut.result()
+            except Exception as e:
+                print(f"  [warn] check {key} error: {e}", file=sys.stderr)
+                state[key] = ""
+    # 按原始顺序打印
+    ordered = {}
+    for k in tasks:
+        ordered[k] = state.get(k, "")
+        print(f"  {k:12s} = {ordered[k] or '(fetch failed)'}")
+    return ordered
 
 
 def ensure_ota_release(repo):
@@ -354,13 +368,16 @@ def main():
 
     triggered = set()
     deferred_targets = set()
+    target_decisions = {}
 
     for t in ALL_TARGETS:
         reasons = candidate_reasons[t]
         if not reasons:
+            target_decisions[t] = ("— 无变化", "")
             continue
         if force_all:
             triggered.add(t)
+            target_decisions[t] = ("🚀 强制触发", "；".join(reasons))
             continue
 
         # 保护 1：若对应的独立工作流或全编工作流正在运行/排队，跳过本次避免撞车
@@ -368,6 +385,7 @@ def main():
         if any(any(kw in wf for kw in kws) for wf in active_wfs):
             print(f"  [防重跳过] {t}: 检测到对应编译任务已在运行/排队中，延后至下次巡检")
             deferred_targets.add(t)
+            target_decisions[t] = ("🛡️ 防撞车延后", "对应编译任务正在运行/排队中")
             continue
 
         # 保护 2：若仅因内核变更触发，但 ota-manifests 里已发布该内核版本（如刚手动编过），跳过
@@ -377,6 +395,7 @@ def main():
             pub_k = fetch_published_kernel(repo, t)
             if want_k and pub_k == want_k:
                 print(f"  [防重跳过] {t}: ota-manifests 已包含最新内核 Linux {pub_k}，无需重复编译")
+                target_decisions[t] = ("🛡️ 已发布跳过", f"OTA 频道已是最新内核 {pub_k}")
                 continue
 
         # 保护 3：非内核组件更新的冷却防抖（默认 3 小时内不重复自动触发同一固件；内核升级不受冷却限制）
@@ -387,9 +406,11 @@ def main():
                 remain_min = max(1, (COOLDOWN_SECONDS - elapsed) // 60)
                 print(f"  [冷却防抖] {t}: 距上次自动编译仅 {elapsed // 60} 分钟，剩余冷却 {remain_min} 分钟（延后合并编译）")
                 deferred_targets.add(t)
+                target_decisions[t] = ("⏳ 冷却延后", f"距上次自动编译 {elapsed // 60} 分钟，剩余冷却 {remain_min} 分钟")
                 continue
 
         triggered.add(t)
+        target_decisions[t] = ("🚀 触发编译", "；".join(reasons))
 
     # 若某个变更项有受影响目标被延后（运行中或冷却中），则暂不推进该变更项的快照版本，确保延后结束后自动补编
     if prev is not None and deferred_targets:
@@ -436,6 +457,45 @@ def main():
         auto_tag = "auto-update"
     write_output("auto_tag", auto_tag)
     write_output("summary", "；".join(changed_items) if changed_items else "上游无更新")
+
+    # 写入 GitHub Actions Job Summary 可视化中文巡检面板
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file:
+        try:
+            with open(summary_file, "a", encoding="utf-8") as sf:
+                sf.write("## 🔍 上游内核与核心组件巡检报告\n\n")
+                if dry_run:
+                    sf.write("> ⚠️ **演练模式 (`dry_run=true`)**：仅展示巡检结果，不实际触发编译。\n\n")
+                sf.write("### 1. 监控项版本对比\n")
+                sf.write("| 监控项 | 上次快照 | 本次检测 | 状态 |\n")
+                sf.write("| :--- | :--- | :--- | :--- |\n")
+                for k, label in ITEM_LABELS.items():
+                    old_v = (prev or {}).get(k, "-") or "-"
+                    new_v = curr.get(k, "") or ""
+                    if not new_v:
+                        st = "⚠️ 拉取失败（保留旧值）"
+                        new_disp = "-"
+                    elif prev is None:
+                        st = "📌 基准初始化"
+                        new_disp = f"`{new_v}`"
+                    elif old_v != "-" and new_v != old_v:
+                        st = "🆕 **有更新**"
+                        new_disp = f"`{new_v}`"
+                    else:
+                        st = "✅ 无变化"
+                        new_disp = f"`{new_v}`"
+                    old_disp = f"`{old_v}`" if old_v != "-" else "-"
+                    sf.write(f"| {label} | {old_disp} | {new_disp} | {st} |\n")
+                sf.write("\n### 2. 各固件触发决策\n")
+                sf.write("| 固件目标 | 决策 | 说明 |\n")
+                sf.write("| :--- | :--- | :--- |\n")
+                for t in ALL_TARGETS:
+                    st, reason = target_decisions.get(t, ("— 无变化", ""))
+                    if dry_run and st.startswith("🚀"):
+                        st = "🧪 演练跳过"
+                    sf.write(f"| `{TARGET_PROFILE_MAP.get(t, t)}` | {st} | {reason or '-'} |\n")
+        except Exception as e:
+            print(f"  [warn] failed to write step summary: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

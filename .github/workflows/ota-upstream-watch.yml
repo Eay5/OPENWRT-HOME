@@ -56,6 +56,33 @@ jobs:
         run: |
           python3 scripts/common/check-upstream-updates.py
 
+      - name: Cleanup old watch runs (keep newest 12)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_RUNS: 12
+        run: |
+          python3 -c '
+          import json, os, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          cur_id = str(os.environ.get("GITHUB_RUN_ID", ""))
+          keep = int(os.environ.get("KEEP_RUNS", "12"))
+          out = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/actions/workflows/ota-upstream-watch.yml/runs?per_page=100"],
+              text=True,
+          )
+          runs = json.loads(out).get("workflow_runs", [])
+          completed = [r for r in runs if r.get("status") == "completed" and str(r.get("id")) != cur_id]
+          to_del = completed[keep:]
+          deleted = 0
+          for r in to_del:
+              rid = r["id"]
+              res = subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/runs/{rid}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if res.returncode == 0:
+                  deleted += 1
+          print(f"Watch runs cleanup: kept {keep}, deleted {deleted} old run(s).")
+          '
+
   # ==================== ImmortalWrt 6.18 系列 ====================
   core-618:
     name: "🚀 EAY-core (6.18)"
