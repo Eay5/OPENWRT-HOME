@@ -105,7 +105,7 @@ env:
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
-  CCACHE_MAXSIZE: 2.5G
+  CCACHE_MAXSIZE: 1G
   CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
   CCACHE_NOHASHDIR: "true"
   CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
@@ -206,7 +206,7 @@ jobs:
         id: cache_scope
         run: |
           echo "dl_scope=$(date +%Y%m)" >> "$GITHUB_OUTPUT"
-          echo "ccache_scope=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "ccache_scope=$(date +%G%V)" >> "$GITHUB_OUTPUT"
           echo "config_name=$(basename "${CONFIG_FILE}")" >> "$GITHUB_OUTPUT"
           tc_hash="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain 2>/dev/null | sha256sum | cut -c1-16)"
           echo "toolchain_hash=${tc_hash:-default}" >> "$GITHUB_OUTPUT"
@@ -788,15 +788,21 @@ jobs:
           echo "Starting build with ${JOBS} threads"
           if make -j"${JOBS}" GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee build.log; then
             echo "Build succeeded"
-          elif make -j1 V=s GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee -a build.log; then
-            echo "Single-thread build retry succeeded"
           else
-            echo "Build failed"
-            echo "=== Disk Space on Failure ==="
-            df -hT .
-            echo "=== 详细失败错误日志 (最后 60 行) ==="
-            tail -n 60 build.log 2>/dev/null || true
-            exit 1
+            failed_pkg="$(grep -oE 'ERROR: [^ ]+ failed to build' build.log | tail -n 1 | awk '{print $2}' || true)"
+            if [ -n "${failed_pkg}" ] && make "${failed_pkg}/compile" -j1 V=s GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee -a build.log \
+              && make -j"${JOBS}" GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee -a build.log; then
+              echo "Targeted package retry succeeded"
+            elif [ -z "${failed_pkg}" ] && make -j1 V=s GO_BUILD_CACHE_DIR="${GOCACHE}" 2>&1 | tee -a build.log; then
+              echo "Single-thread build retry succeeded"
+            else
+              echo "Build failed"
+              echo "=== Disk Space on Failure ==="
+              df -hT .
+              echo "=== 详细失败错误日志 (最后 60 行) ==="
+              tail -n 60 build.log 2>/dev/null || true
+              exit 1
+            fi
           fi
 
           echo "=== Post-compile Disk Space ==="
@@ -841,7 +847,7 @@ jobs:
           key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
 
       - name: Save shared hostpkg cache
-        if: success() && steps.restore_hostpkg_cache.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && steps.restore_hostpkg_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt/staging_dir/hostpkg
@@ -1214,23 +1220,18 @@ jobs:
         run: |
           date_short="$(date +"%Y.%m.%d")"
           custom_tag="${{ inputs.custom_firmware_tag }}"
-          if [ -n "$custom_tag" ]; then
-            tag_display=" [${custom_tag}]"
-          else
-            tag_display=""
-          fi
 
           release_title="${RELEASE_TITLE_TEMPLATE}"
           release_title="${release_title//\{\{kernel\}\}/${KERNEL_VERSION}}"
           release_title="${release_title//\{\{device\}\}/${DEVICE_NAME}}"
           release_title="${release_title//\{\{date\}\}/${FILE_DATE}}"
           release_title="${release_title//\{\{date_short\}\}/${date_short}}"
-          release_title="${release_title//\{\{custom_tag\}\}/${tag_display}}"
+          release_title="${release_title//\{\{custom_tag\}\}/}"
           release_title="${release_title//\{\{build_time\}\}/${BUILD_TIME_DISPLAY}}"
 
-          # 若模板中未显式包含 {{custom_tag}} 且用户输入了自定义标签，则在标题后智能附加
-          if [ -n "$custom_tag" ] && [[ "$release_title" != *"[${custom_tag}]"* ]]; then
-            release_title="${release_title} [${custom_tag}]"
+          # 将自定义固件名称/备注显眼置顶到 Release 标题最前端，方便在列表中一眼识别
+          if [ -n "$custom_tag" ]; then
+            release_title="🏷️【${custom_tag}】${release_title}"
           fi
 
           tag="${{ inputs.release_tag_prefix }}v${KERNEL_SERIES}-$(date +"%Y.%m.%d-%H%M%S")"
@@ -1303,12 +1304,35 @@ jobs:
           retain_days: 1
           keep_minimum_runs: 3
 
-      - name: Delete old releases
-        if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-        uses: dev-drprasad/delete-older-releases@v0.3.4
+      - name: Delete old releases (keep newest 60 by time)
+        if: env.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          keep_latest: 30
-          delete_tag_pattern: "^${{ inputs.release_tag_prefix }}"
-          delete_tags: true
+          GH_TOKEN: ${{ github.token }}
+          KEEP_RELEASES: 60
+        run: |
+          python3 -c '
+          import json, os, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          keep = int(os.environ.get("KEEP_RELEASES", "60"))
+          out = subprocess.check_output(["gh", "api", "--paginate", f"repos/{repo}/releases?per_page=100"], text=True)
+          releases = []
+          dec = json.JSONDecoder()
+          idx = 0
+          while idx < len(out):
+              s = out[idx:].lstrip()
+              if not s:
+                  break
+              idx = len(out) - len(s)
+              obj, end = dec.raw_decode(out, idx)
+              releases.extend(obj)
+              idx = end
+          releases.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
+          print(f"Total releases: {len(releases)}, keeping newest {keep} sorted by time.")
+          for rel in releases[keep:]:
+              rid = rel["id"]
+              tag = rel.get("tag_name", "")
+              print(f"Deleting old release: {tag} (id={rid}, created={rel.get(\"created_at\")})")
+              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"], check=False)
+              if tag:
+                  subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{tag}"], check=False)
+          '
