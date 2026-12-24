@@ -741,7 +741,8 @@ jobs:
           for rel in releases[keep:]:
               rid = rel["id"]
               tag = rel.get("tag_name", "")
-              print(f"Deleting old release: {tag} (id={rid}, created={rel.get(\"created_at\")})")
+              created = rel.get("created_at", "")
+              print(f"Deleting old release: {tag} (id={rid}, created={created})")
               subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"], check=False)
               if tag:
                   subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{tag}"], check=False)
