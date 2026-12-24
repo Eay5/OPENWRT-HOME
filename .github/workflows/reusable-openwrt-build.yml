@@ -1,4 +1,4 @@
-name: "🔧 [内部引擎 · 勿点] ImmortalWrt 6.18 公共构建模板"
+name: "🔧 [勿点] ImmortalWrt 6.18 模板"
 
 on:
   workflow_call:
