@@ -175,9 +175,9 @@ for root, _, files in os.walk(argon_dir):
             )
         css_patch = (
             '<style>'
-            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;box-sizing:border-box!important;font-size:0!important;padding:14px 14px 8px!important;margin:0!important;height:auto!important;overflow:visible!important;}'
+            '.main-left .sidenav-header .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;box-sizing:border-box!important;font-size:0!important;padding:24px 14px 12px!important;margin:0!important;height:auto!important;overflow:visible!important;}'
             '.main-left .sidenav-header .brand img{width:100%!important;max-width:170px!important;height:auto!important;max-height:64px!important;margin:0 auto!important;object-fit:contain!important;}'
-            '.login-page .login-container .brand,.login-page .login-form .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;padding:0 12px!important;text-align:center!important;font-size:0!important;margin:0 0 12px 0!important;height:auto!important;overflow:visible!important;left:0!important;transform:none!important;}'
+            '.login-page .login-container .brand,.login-page .login-form .brand,.login-page .brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;padding:32px 12px 12px!important;text-align:center!important;font-size:0!important;margin:12px 0 18px 0!important;height:auto!important;overflow:visible!important;left:0!important;transform:none!important;}'
             '.login-page .login-container .brand img,.login-page .login-form .brand img,.login-page .brand img{width:100%!important;max-width:250px!important;height:auto!important;max-height:105px!important;margin:0 auto!important;padding:0!important;object-fit:contain!important;flex-shrink:0!important;}'
             '.brand-text,.brand-title,.login-brand-text{display:none!important;}'
             + accent_css +
