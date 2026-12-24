@@ -71,9 +71,9 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-part2.sh
       config_sync_mode: homeproxy
-      firmware_artifact_prefix: LEDE-7.3-HomeProxy
-      release_tag_prefix: "LEDE-HomeProxy-"
-      release_title_template: "🛡️ LEDE {{kernel}} [HomeProxy · 科学代理版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-proxy-LEDE-7.3
+      release_tag_prefix: "EAY-proxy-LEDE-"
+      release_title_template: "🛡️ [EAY-proxy] LEDE {{kernel}} [HomeProxy · 代理旁路由]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   honk:
@@ -91,9 +91,9 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-honk-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-honk-part2.sh
       config_sync_mode: honk
-      firmware_artifact_prefix: LEDE-7.3-HONK
-      release_tag_prefix: "LEDE-HONK-"
-      release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-honk-LEDE-7.3
+      release_tag_prefix: "EAY-honk-LEDE-"
+      release_title_template: "⚡ [EAY-honk] LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   lucky:
@@ -111,9 +111,9 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-lucky-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-lucky-part2.sh
       config_sync_mode: lucky
-      firmware_artifact_prefix: LEDE-7.3-LUCKY
-      release_tag_prefix: "LEDE-LUCKY-"
-      release_title_template: "🌐 LEDE {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-lucky-LEDE-7.3
+      release_tag_prefix: "EAY-lucky-LEDE-"
+      release_title_template: "🌐 [EAY-lucky] LEDE {{kernel}} [Lucky · 内网穿透网关]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}
 
   physical:
@@ -131,7 +131,7 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-physical-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-physical-part2.sh
       config_sync_mode: physical
-      firmware_artifact_prefix: LEDE-7.3-Physical-2.5G
-      release_tag_prefix: "LEDE-Physical-"
-      release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-core-LEDE-7.3
+      release_tag_prefix: "EAY-core-LEDE-"
+      release_title_template: "🚀 [EAY-core] LEDE {{kernel}} [物理机 · Intel/RTL 2.5G主路由]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ inputs.custom_name || '' }}

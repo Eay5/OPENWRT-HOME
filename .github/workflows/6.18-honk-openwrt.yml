@@ -66,10 +66,10 @@ jobs:
       diy_p1_sh: scripts/immortalwrt-6.18/6.18-honk-part1.sh
       diy_p2_sh: scripts/immortalwrt-6.18/6.18-honk-part2.sh
       kernel_series: "6.18"
-      firmware_artifact_prefix: ImmortalWrt-6.18-HONK
+      firmware_artifact_prefix: EAY-honk-ImmortalWrt-6.18
       bin_artifact_prefix: ImmortalWrt_bin-HONK
-      release_tag_prefix: "HONK-"
-      release_title_template: "⚡ ImmortalWrt {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
+      release_tag_prefix: "EAY-honk-"
+      release_title_template: "⚡ [EAY-honk] ImmortalWrt {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
       extra_feed_packages: honk luci-app-honk smartdns luci-app-smartdns v2ray-geoip v2ray-geosite
       config_sync_mode: honk

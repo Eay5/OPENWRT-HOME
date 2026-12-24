@@ -65,7 +65,7 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-honk-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-honk-part2.sh
       config_sync_mode: honk
-      firmware_artifact_prefix: LEDE-7.3-HONK
-      release_tag_prefix: "LEDE-HONK-"
-      release_title_template: "⚡ LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-honk-LEDE-7.3
+      release_tag_prefix: "EAY-honk-LEDE-"
+      release_title_template: "⚡ [EAY-honk] LEDE {{kernel}} [HONK · eBPF性能版]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}

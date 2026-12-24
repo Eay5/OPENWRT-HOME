@@ -65,7 +65,7 @@ jobs:
       diy_p1_sh: scripts/lede-7.3/lede-7.3-physical-part1.sh
       diy_p2_sh: scripts/lede-7.3/lede-7.3-physical-part2.sh
       config_sync_mode: physical
-      firmware_artifact_prefix: LEDE-7.3-Physical-2.5G
-      release_tag_prefix: "LEDE-Physical-"
-      release_title_template: "🚀 LEDE {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
+      firmware_artifact_prefix: EAY-core-LEDE-7.3
+      release_tag_prefix: "EAY-core-LEDE-"
+      release_title_template: "🚀 [EAY-core] LEDE {{kernel}} [物理机 · Intel/RTL 2.5G主路由]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}

@@ -52,7 +52,7 @@ env:
   KERNEL_SERIES: "6.18"
   EXTRA_FEED_PACKAGES: "lucky luci-app-lucky"
   CONFIG_SYNC_MODE: lucky
-  RELEASE_TITLE_TEMPLATE: "🌐 ImmortalWrt {{kernel}} [LUCKY · 内网穿透版]{{custom_tag}} {{build_time}}"
+  RELEASE_TITLE_TEMPLATE: "🌐 [EAY-lucky] ImmortalWrt {{kernel}} [Lucky · 内网穿透网关]{{custom_tag}} {{build_time}}"
   RELEASE_NOTES_TITLE: ""
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
@@ -1011,7 +1011,7 @@ jobs:
             done
 
             # 2. 智能规范重命名固件：添加版本特征前缀与构建时间/自定义名称，精准识别类型与后缀
-            prefix="ImmortalWrt-6.18-LUCKY"
+            prefix="EAY-lucky-ImmortalWrt-6.18"
             custom_tag="${{ github.event.inputs.custom_name || '' }}"
             build_stamp="$(date +"%Y%m%d-%H%M")"
 
@@ -1154,9 +1154,9 @@ jobs:
           kver="${kver#v}"
           safe_tag="$(printf '%s' "$custom_tag" | sed 's/[[:space:]]\+/-/g; s/[~^:?*\\/\[\]@{}"'\'']\+//g; s/\.\.\+/./g; s/^-//; s/-$//')"
           if [ -n "$safe_tag" ]; then
-            tag="LUCKY-v${kver}-${safe_tag}-$(date +"%Y.%m.%d-%H%M%S")"
+            tag="EAY-lucky-v${kver}-${safe_tag}-$(date +"%Y.%m.%d-%H%M%S")"
           else
-            tag="LUCKY-v${kver}-$(date +"%Y.%m.%d-%H%M%S")"
+            tag="EAY-lucky-v${kver}-$(date +"%Y.%m.%d-%H%M%S")"
           fi
           echo "release_tag=${tag}" >> "$GITHUB_ENV"
           echo "RELEASE_TITLE=${release_title}" >> "$GITHUB_ENV"

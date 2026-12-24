@@ -66,10 +66,10 @@ jobs:
       diy_p1_sh: scripts/immortalwrt-6.18/6.18-physical-part1.sh
       diy_p2_sh: scripts/immortalwrt-6.18/6.18-physical-part2.sh
       kernel_series: "6.18"
-      firmware_artifact_prefix: ImmortalWrt-6.18-Physical-2.5G
+      firmware_artifact_prefix: EAY-core-ImmortalWrt-6.18
       bin_artifact_prefix: ImmortalWrt_bin-Physical
-      release_tag_prefix: "Physical-"
-      release_title_template: "🚀 ImmortalWrt {{kernel}} [物理机 · Intel/RTL 2.5G版]{{custom_tag}} {{build_time}}"
+      release_tag_prefix: "EAY-core-"
+      release_title_template: "🚀 [EAY-core] ImmortalWrt {{kernel}} [物理机 · Intel/RTL 2.5G主路由]{{custom_tag}} {{build_time}}"
       custom_firmware_tag: ${{ github.event.inputs.custom_name || '' }}
       extra_feed_packages: pcre2 luci-app-homeproxy sing-box smartdns luci-app-smartdns sing-geoip sing-geosite lucky luci-app-lucky
       config_sync_mode: homeproxy
