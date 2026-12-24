@@ -1,4 +1,4 @@
-name: "📦 [ALL] LEDE 7.3 全系列并发编译"
+name: "📦 ALL全编 (LEDE 7.3)"
 
 on:
   workflow_dispatch:

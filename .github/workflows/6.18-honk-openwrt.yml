@@ -1,4 +1,4 @@
-name: "⚡ [EAY-honk] ImmortalWrt 6.18 HONK eBPF版"
+name: "⚡ EAY-honk (6.18)"
 
 on:
   repository_dispatch:

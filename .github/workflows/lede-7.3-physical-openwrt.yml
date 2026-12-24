@@ -1,4 +1,4 @@
-name: "🚀 [EAY-core] LEDE 7.3 物理主路由"
+name: "🚀 EAY-core (LEDE 7.3)"
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: "📦 [ALL] ImmortalWrt 6.18 全系列并发编译"
+name: "📦 ALL全编 (6.18)"
 
 on:
   repository_dispatch:

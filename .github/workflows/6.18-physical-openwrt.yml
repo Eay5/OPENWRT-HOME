@@ -1,4 +1,4 @@
-name: "🚀 [EAY-core] ImmortalWrt 6.18 物理主路由"
+name: "🚀 EAY-core (6.18)"
 
 on:
   repository_dispatch:

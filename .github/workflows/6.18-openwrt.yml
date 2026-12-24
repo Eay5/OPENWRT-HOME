@@ -1,4 +1,4 @@
-name: "🛡️ [EAY-proxy] ImmortalWrt 6.18 代理旁路由"
+name: "🛡️ EAY-proxy (6.18)"
 
 on:
   repository_dispatch:

@@ -1,4 +1,4 @@
-name: "🛡️ [EAY-proxy] LEDE 7.3 代理旁路由"
+name: "🛡️ EAY-proxy (LEDE 7.3)"
 
 on:
   workflow_dispatch:
