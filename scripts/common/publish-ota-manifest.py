@@ -17,18 +17,26 @@ import tempfile
 import urllib.request
 
 TRACKED_PACKAGES = [
-    "sing-box",
-    "adguardhome",
-    "smartdns",
-    "lucky",
-    "luci-app-homeproxy",
-    "honk",
-    "luci-app-honk",
-    "luci-theme-argon",
-    "dockerd",
-    "dnsmasq-full",
-    "firewall4",
+    ("sing-box", "Sing-box 代理核心"),
+    ("adguardhome", "AdGuardHome 广告过滤"),
+    ("smartdns", "SmartDNS 智能解析"),
+    ("lucky", "Lucky 内网穿透"),
+    ("luci-app-homeproxy", "HomeProxy 代理界面"),
+    ("honk", "HONK (eBPF) 透明代理"),
+    ("luci-app-honk", "HONK 管理界面"),
+    ("luci-theme-argon", "Argon 主题界面"),
+    ("dockerd", "Docker 容器引擎"),
+    ("dnsmasq-full", "Dnsmasq DNS 服务"),
+    ("firewall4", "Firewall4 防火墙"),
 ]
+
+TRACKED_PKG_NAMES = {p for p, _ in TRACKED_PACKAGES}
+
+TAG_ZH_MAP = {
+    "auto-kernel": "自动巡检：检测到 Linux 内核升级，已自动编译签名发布",
+    "auto-update": "自动巡检：检测到上游核心组件更新，已自动编译签名发布",
+    "ota-init": "OTA 安全更新体系首版基线固件",
+}
 
 MANIFEST_TAG = "ota-manifests"
 
@@ -93,7 +101,7 @@ def parse_build_manifest(firmware_dir):
             parts = line.strip().split(" - ", 1)
             if len(parts) == 2:
                 pkg, ver = parts[0].strip(), parts[1].strip()
-                if pkg in TRACKED_PACKAGES:
+                if pkg in TRACKED_PKG_NAMES:
                     components[pkg] = ver
     except Exception:
         pass
@@ -143,28 +151,39 @@ def sign_payload(signing_key_pem, target, kernel, build_ts, sha256_hex):
 def build_changelog(prev, kernel, custom_tag, components, repo_commit):
     lines = []
     if custom_tag:
-        lines.append(f"版本备注：{custom_tag}")
+        lines.append(TAG_ZH_MAP.get(custom_tag, f"版本说明：{custom_tag}"))
 
     prev_kernel = (prev or {}).get("kernel", "")
     if prev_kernel and prev_kernel != kernel:
-        lines.append(f"内核升级：Linux {prev_kernel} → {kernel}")
+        lines.append(f"【内核升级】Linux 内核由 {prev_kernel} 升级至 {kernel}")
     else:
-        lines.append(f"内核版本：Linux {kernel}")
+        lines.append(f"【内核版本】当前搭载 Linux {kernel} 内核")
 
     prev_comps = (prev or {}).get("components", {}) or {}
-    for pkg in TRACKED_PACKAGES:
+    comp_updates = []
+    for pkg, zh_name in TRACKED_PACKAGES:
         new_v = components.get(pkg)
         old_v = prev_comps.get(pkg)
         if new_v and old_v and new_v != old_v:
-            lines.append(f"组件更新：{pkg} {old_v} → {new_v}")
+            comp_updates.append(f"【组件升级】{zh_name}：{old_v} → {new_v}")
+    lines.extend(comp_updates)
+
+    # 若为首次生成清单（或无组件差异），附带当前核心组件中文版本一览
+    if not prev or not comp_updates:
+        summary_parts = []
+        for pkg, zh_name in TRACKED_PACKAGES[:7]:
+            v = components.get(pkg)
+            if v:
+                summary_parts.append(f"{zh_name} {v}")
+        if summary_parts:
+            lines.append("【核心组件】" + " ｜ ".join(summary_parts))
 
     # 本仓库中文提交记录（对比上次发布时的 commit）
     prev_commit = (prev or {}).get("repo_commit", "")
-    git_range = f"{prev_commit}..HEAD" if prev_commit else "-n 5"
     try:
         if prev_commit:
             r = run_cmd(
-                ["git", "log", git_range, "--no-merges", "--pretty=format:%s", "-n", "10"],
+                ["git", "log", f"{prev_commit}..HEAD", "--no-merges", "--pretty=format:%s", "-n", "10"],
                 check=False,
             )
         else:
@@ -175,8 +194,10 @@ def build_changelog(prev, kernel, custom_tag, components, repo_commit):
         if r.returncode == 0 and r.stdout.strip():
             for subj in r.stdout.strip().splitlines():
                 subj = subj.strip()
-                if subj and subj not in lines:
-                    lines.append(subj)
+                if subj:
+                    entry = f"【固件优化】{subj}"
+                    if entry not in lines:
+                        lines.append(entry)
     except Exception:
         pass
 
@@ -256,6 +277,26 @@ def main():
             )
 
     print("OTA manifests published successfully.")
+
+    # 同步把中文更新日志追加到本次固件的 GitHub Release 页面正文中
+    try:
+        r = run_cmd(["gh", "release", "view", release_tag, "--repo", repo, "--json", "body"], check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            body = json.loads(r.stdout).get("body", "") or ""
+            if "## 📝 本次更新日志" not in body and variants:
+                # 复用最后一个变体生成的中文更新日志
+                cl_md = "## 📝 本次更新日志\n" + "\n".join(f"- {item}" for item in changelog) + "\n\n"
+                new_body = cl_md + body
+                with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".md") as nf:
+                    nf.write(new_body)
+                    nf_path = nf.name
+                try:
+                    run_cmd(["gh", "release", "edit", release_tag, "--repo", repo, "--notes-file", nf_path], check=False)
+                    print(f"Prepended Chinese changelog to Release {release_tag}.")
+                finally:
+                    os.unlink(nf_path)
+    except Exception as e:
+        print(f"WARNING: failed to append changelog to release body: {e}")
 
 
 if __name__ == "__main__":

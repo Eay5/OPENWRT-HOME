@@ -31,6 +31,27 @@ ALL_TARGETS = [
     "core_73", "proxy_73", "lucky_73", "honk_73",
 ]
 
+# 监控项中文名称映射（用于巡检日志与更新摘要）
+ITEM_LABELS = {
+    "kernel_618":   "ImmortalWrt Linux 6.18 内核",
+    "kernel_73":    "LEDE Linux 7.3 内核",
+    "sing_box":     "Sing-box 代理核心",
+    "adguardhome":  "AdGuardHome 广告过滤与 DNS",
+    "homeproxy":    "HomeProxy 代理管理界面",
+    "smartdns":     "SmartDNS 智能分流解析",
+    "lucky":        "Lucky 内网穿透与反代",
+    "honk":         "HONK (eBPF) 透明代理",
+    "argon":        "Argon 主题界面",
+    "dockerd_618":  "Docker 容器引擎 (6.18)",
+    "dockerd_73":   "Docker 容器引擎 (LEDE 7.3)",
+    "r8125_73":     "Realtek r8125 2.5G 网卡驱动",
+    "r8126_73":     "Realtek r8126 5G 网卡驱动",
+    "fw4_618":      "Firewall4 防火墙 (6.18)",
+    "dnsmasq_618":  "Dnsmasq DNS 服务 (6.18)",
+    "fw4_73":       "Firewall4 防火墙 (LEDE 7.3)",
+    "dnsmasq_73":   "Dnsmasq DNS 服务 (LEDE 7.3)",
+}
+
 # 每个监控项变更后定向触发的固件集合
 IMPACT_MAP = {
     "kernel_618":   ["core_618", "proxy_618", "lucky_618", "honk_618"],
@@ -221,16 +242,17 @@ def main():
         print("首次运行巡检：已建立基准快照 (upstream-state.json)。")
         if force_all:
             triggered.update(ALL_TARGETS)
-            changed_items.append("force_all")
+            changed_items.append("手动强制触发全 8 版基线构建")
     else:
         for k, new_v in curr.items():
             old_v = prev.get(k, "")
             if new_v and old_v and new_v != old_v:
-                changed_items.append(f"{k}: {old_v} -> {new_v}")
+                label = ITEM_LABELS.get(k, k)
+                changed_items.append(f"{label}：{old_v} → {new_v}")
                 triggered.update(IMPACT_MAP.get(k, []))
         if force_all:
             triggered.update(ALL_TARGETS)
-            changed_items.append("force_all")
+            changed_items.append("手动强制触发全 8 版构建")
 
     if changed_items:
         print("=== 检测到上游更新 ===")
@@ -250,14 +272,16 @@ def main():
     for t in ALL_TARGETS:
         write_output(t, "true" if t in triggered else "false")
 
-    # 生成简短可读的自动构建标签（例如 auto-k7.3.11 或 auto-update）
+    # 生成简短可读的自动构建标签（Tag 需保持 ASCII 安全字符，中文说明在 OTA 更新日志中展开）
     auto_tag = ""
-    if any(c.startswith("kernel_") for c in changed_items):
+    if any("内核" in c for c in changed_items):
         auto_tag = "auto-kernel"
+    elif any("手动强制" in c for c in changed_items):
+        auto_tag = "ota-init"
     elif changed_items:
         auto_tag = "auto-update"
     write_output("auto_tag", auto_tag)
-    write_output("summary", "; ".join(changed_items) if changed_items else "no-changes")
+    write_output("summary", "；".join(changed_items) if changed_items else "上游无更新")
 
 
 if __name__ == "__main__":
