@@ -751,4 +751,3 @@ jobs:
                   subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{qtag}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
           print(f"Cleanup complete: deleted {deleted} old release(s).")
           '
-          delete_tags: true
