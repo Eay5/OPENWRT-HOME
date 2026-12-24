@@ -1,0 +1,49 @@
+#!/bin/sh
+# LuCI ubus RPC backend for EAY OTA (/cgi-bin/luci/admin/system/flash)
+
+case "$1" in
+	list)
+		printf '{"info":{},"check":{},"status":{},"set_config":{"mirror_url":"str","kernel_only_prompt":"bool"},"upgrade":{"keep":"bool","force":"bool"}}\n'
+		;;
+	call)
+		case "$2" in
+			info)
+				/usr/bin/eay-ota info
+				;;
+			check)
+				/usr/bin/eay-ota check --json || true
+				;;
+			status)
+				/usr/bin/eay-ota status
+				;;
+			set_config)
+				read -r input
+				mirror="$(printf '%s' "$input" | jsonfilter -e '@.mirror_url' 2>/dev/null || true)"
+				konly="$(printf '%s' "$input" | jsonfilter -e '@.kernel_only_prompt' 2>/dev/null || true)"
+				uci -q set eay_ota.main=ota
+				uci -q set "eay_ota.main.mirror_url=${mirror}"
+				if [ "${konly}" = "false" ] || [ "${konly}" = "0" ]; then
+					uci -q set eay_ota.main.kernel_only_prompt='0'
+				else
+					uci -q set eay_ota.main.kernel_only_prompt='1'
+				fi
+				uci -q commit eay_ota
+				printf '{"ok":true}\n'
+				;;
+			upgrade)
+				read -r input
+				keep_val="$(printf '%s' "$input" | jsonfilter -e '@.keep' 2>/dev/null || echo 'true')"
+				force_val="$(printf '%s' "$input" | jsonfilter -e '@.force' 2>/dev/null || echo 'false')"
+				keep_arg="1"
+				[ "${keep_val}" = "false" ] && keep_arg="0"
+				force_arg="0"
+				[ "${force_val}" = "true" ] && force_arg="1"
+				/usr/bin/eay-ota start-upgrade "${keep_arg}" "${force_arg}"
+				;;
+			*)
+				printf '{"ok":false,"error":"unknown method"}\n'
+				;;
+		esac
+		;;
+esac
+

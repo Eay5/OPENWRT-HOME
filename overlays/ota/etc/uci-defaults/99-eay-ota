@@ -1,0 +1,5 @@
+#!/bin/sh
+# 确保 eay-ota 与 rpcd 后端可执行权限
+chmod +x /usr/bin/eay-ota /usr/libexec/rpcd/eay-ota 2>/dev/null || true
+exit 0
+

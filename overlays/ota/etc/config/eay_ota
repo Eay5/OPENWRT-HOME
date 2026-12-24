@@ -1,0 +1,4 @@
+config ota 'main'
+	option mirror_url ''
+	option kernel_only_prompt '1'
+

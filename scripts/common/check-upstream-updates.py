@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+EAY-OTA 上游内核与核心组件版本巡检脚本（~15 秒轻量运行，无需完整克隆源码）
+- 监控：
+  1. Linux 6.18 内核 (immortalwrt/immortalwrt include/kernel-6.18)
+  2. Linux 7.3 内核 (coolsnowwolf/lede include/kernel-7.3)
+  3. sing-box / AdGuardHome (immortalwrt/packages Makefile PKG_VERSION)
+  4. HomeProxy (immortalwrt/homeproxy HEAD)
+  5. SmartDNS (PikuZheng/smartdns 最新正式 tag)
+  6. Lucky (gdy666/lucky 最新 v* tag)
+  7. HONK (kenzok8/openwrt-honk main HEAD)
+  8. Argon 主题 (jerrykuku/luci-theme-argon master HEAD)
+  9. 物理机网卡驱动 r8125 / r8126 (coolsnowwolf/lede Makefile)
+  10. Dockerd (immortalwrt/packages & coolsnowwolf/packages)
+  11. firewall4 / dnsmasq (immortalwrt/immortalwrt & coolsnowwolf/lede)
+- 状态快照保存在固定 Release `ota-manifests` 的 `upstream-state.json`，零污染 Git 历史。
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+MANIFEST_TAG = "ota-manifests"
+STATE_ASSET = "upstream-state.json"
+
+ALL_TARGETS = [
+    "core_618", "proxy_618", "lucky_618", "honk_618",
+    "core_73", "proxy_73", "lucky_73", "honk_73",
+]
+
+# 每个监控项变更后定向触发的固件集合
+IMPACT_MAP = {
+    "kernel_618":   ["core_618", "proxy_618", "lucky_618", "honk_618"],
+    "kernel_73":    ["core_73", "proxy_73", "lucky_73", "honk_73"],
+    "sing_box":     ["core_618", "proxy_618", "core_73", "proxy_73"],
+    "adguardhome":  ["core_618", "proxy_618", "core_73", "proxy_73"],
+    "homeproxy":    ["core_618", "proxy_618", "core_73", "proxy_73"],
+    "smartdns":     ["core_618", "proxy_618", "honk_618", "core_73", "proxy_73", "honk_73"],
+    "lucky":        ["core_618", "lucky_618", "core_73", "lucky_73"],
+    "honk":         ["honk_618", "honk_73"],
+    "argon":        ALL_TARGETS,
+    "dockerd_618":  ["core_618"],
+    "dockerd_73":   ["core_73"],
+    "r8125_73":     ["core_73"],
+    "r8126_73":     ["core_73"],
+    "fw4_618":      ["core_618", "proxy_618", "lucky_618", "honk_618"],
+    "dnsmasq_618":  ["core_618", "proxy_618", "lucky_618", "honk_618"],
+    "fw4_73":       ["core_73", "proxy_73", "lucky_73", "honk_73"],
+    "dnsmasq_73":   ["core_73", "proxy_73", "lucky_73", "honk_73"],
+}
+
+
+def fetch_raw(url, timeout=15):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "eay-ota-watch"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"  [warn] fetch failed {url}: {e}", file=sys.stderr)
+        return ""
+
+
+def parse_makefile_ver(url, var="PKG_VERSION"):
+    text = fetch_raw(url)
+    if not text:
+        return ""
+    m = re.search(rf"^{re.escape(var)}\s*[:?]?=\s*([^\s#]+)", text, re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def parse_kernel_ver(url, series):
+    text = fetch_raw(url)
+    if not text:
+        return ""
+    m = re.search(rf"^LINUX_VERSION-{re.escape(series)}\s*[:?]?=\s*([^\s#]+)", text, re.MULTILINE)
+    if not m:
+        return ""
+    val = m.group(1).strip()
+    if val.startswith("."):
+        return f"{series}{val}"
+    return val
+
+
+def git_ls_head(repo_url, ref="HEAD"):
+    try:
+        r = subprocess.run(
+            ["git", "ls-remote", repo_url, ref],
+            capture_output=True, text=True, timeout=20, check=False
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0].split()[0][:12]
+    except Exception as e:
+        print(f"  [warn] git ls-remote failed {repo_url}: {e}", file=sys.stderr)
+    return ""
+
+
+def git_latest_tag(repo_url, pattern, exclude=None):
+    try:
+        r = subprocess.run(
+            ["git", "ls-remote", "--tags", "--refs", repo_url],
+            capture_output=True, text=True, timeout=20, check=False
+        )
+        if r.returncode != 0:
+            return ""
+        tags = []
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            ref = parts[1].replace("refs/tags/", "")
+            if exclude and exclude in ref:
+                continue
+            if re.match(pattern, ref):
+                tags.append(ref)
+        if not tags:
+            return ""
+
+        def sort_key(t):
+            return [int(x) if x.isdigit() else x for x in re.split(r"([0-9]+)", t)]
+
+        tags.sort(key=sort_key)
+        return tags[-1]
+    except Exception as e:
+        print(f"  [warn] git tag scan failed {repo_url}: {e}", file=sys.stderr)
+        return ""
+
+
+def collect_current_state():
+    print("=== 正在巡检上游内核与核心组件版本 ===")
+    state = {
+        "kernel_618":  parse_kernel_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/kernel-6.18", "6.18"),
+        "kernel_73":   parse_kernel_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3", "7.3"),
+        "sing_box":    parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/sing-box/Makefile"),
+        "adguardhome": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/adguardhome/Makefile"),
+        "homeproxy":   git_ls_head("https://github.com/immortalwrt/homeproxy.git", "refs/heads/master"),
+        "smartdns":    git_latest_tag("https://github.com/PikuZheng/smartdns.git", r"^1\.[0-9]+\.v[0-9.]+$", exclude="canary"),
+        "lucky":       git_latest_tag("https://github.com/gdy666/lucky.git", r"^v[0-9.]+$"),
+        "honk":        git_ls_head("https://github.com/kenzok8/openwrt-honk.git", "refs/heads/main"),
+        "argon":       git_ls_head("https://github.com/jerrykuku/luci-theme-argon.git", "refs/heads/master"),
+        "dockerd_618": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/utils/dockerd/Makefile"),
+        "dockerd_73":  parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/packages/master/utils/dockerd/Makefile"),
+        "r8125_73":    parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8125/Makefile"),
+        "r8126_73":    parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8126/Makefile"),
+        "fw4_618":     parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
+        "dnsmasq_618": parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/services/dnsmasq/Makefile"),
+        "fw4_73":      parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
+        "dnsmasq_73":  parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile"),
+    }
+    for k, v in state.items():
+        print(f"  {k:12s} = {v or '(fetch failed)'}")
+    return state
+
+
+def ensure_ota_release(repo):
+    r = subprocess.run(["gh", "release", "view", MANIFEST_TAG, "--repo", repo], capture_output=True, text=True)
+    if r.returncode == 0:
+        return
+    subprocess.run(
+        [
+            "gh", "release", "create", MANIFEST_TAG, "--repo", repo,
+            "--title", "🔐 EAY-OTA 签名更新清单频道 (自动维护 · 勿删)",
+            "--notes", "本 Release 存放各固件 OTA 签名清单与上游巡检状态快照，请勿删除。",
+        ],
+        check=True,
+    )
+
+
+def load_prev_state(repo):
+    url = f"https://github.com/{repo}/releases/download/{MANIFEST_TAG}/{STATE_ASSET}"
+    raw = fetch_raw(url, timeout=15)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def save_state(repo, state):
+    ensure_ota_release(repo)
+    with tempfile.TemporaryDirectory() as td:
+        fp = os.path.join(td, STATE_ASSET)
+        with open(fp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        subprocess.run(
+            ["gh", "release", "upload", MANIFEST_TAG, fp, "--repo", repo, "--clobber"],
+            check=True,
+        )
+
+
+def write_output(key, value):
+    out_file = os.environ.get("GITHUB_OUTPUT")
+    if out_file:
+        with open(out_file, "a", encoding="utf-8") as f:
+            f.write(f"{key}={value}\n")
+    print(f"OUTPUT: {key}={value}")
+
+
+def main():
+    repo = os.environ["GITHUB_REPOSITORY"]
+    force_all = os.environ.get("FORCE_ALL", "false").lower() == "true"
+    dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+
+    curr = collect_current_state()
+    prev = load_prev_state(repo)
+
+    # 合并状态：如果某个字段本次网络偶发拉取失败，保留上次已知值，避免误触发
+    merged = dict(prev or {})
+    for k, v in curr.items():
+        if v:
+            merged[k] = v
+
+    triggered = set()
+    changed_items = []
+
+    if prev is None:
+        print("首次运行巡检：已建立基准快照 (upstream-state.json)。")
+        if force_all:
+            triggered.update(ALL_TARGETS)
+            changed_items.append("force_all")
+    else:
+        for k, new_v in curr.items():
+            old_v = prev.get(k, "")
+            if new_v and old_v and new_v != old_v:
+                changed_items.append(f"{k}: {old_v} -> {new_v}")
+                triggered.update(IMPACT_MAP.get(k, []))
+        if force_all:
+            triggered.update(ALL_TARGETS)
+            changed_items.append("force_all")
+
+    if changed_items:
+        print("=== 检测到上游更新 ===")
+        for item in changed_items:
+            print(f"  * {item}")
+    else:
+        print("=== 上游内核与核心组件均无变化，跳过本次编译 ===")
+
+    if not dry_run and (prev is None or changed_items):
+        save_state(repo, merged)
+        print("已更新 ota-manifests/upstream-state.json。")
+
+    if dry_run:
+        print("DRY_RUN=true：不触发编译任务。")
+        triggered.clear()
+
+    for t in ALL_TARGETS:
+        write_output(t, "true" if t in triggered else "false")
+
+    # 生成简短可读的自动构建标签（例如 auto-k7.3.11 或 auto-update）
+    auto_tag = ""
+    if any(c.startswith("kernel_") for c in changed_items):
+        auto_tag = "auto-kernel"
+    elif changed_items:
+        auto_tag = "auto-update"
+    write_output("auto_tag", auto_tag)
+    write_output("summary", "; ".join(changed_items) if changed_items else "no-changes")
+
+
+if __name__ == "__main__":
+    main()
+

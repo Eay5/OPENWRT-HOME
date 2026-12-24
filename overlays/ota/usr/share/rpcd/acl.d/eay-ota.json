@@ -1,0 +1,18 @@
+{
+	"eay-ota": {
+		"description": "Grant access to EAY OTA online firmware update service",
+		"read": {
+			"ubus": {
+				"eay-ota": [ "info", "check", "status" ]
+			},
+			"uci": [ "eay_ota" ]
+		},
+		"write": {
+			"ubus": {
+				"eay-ota": [ "set_config", "upgrade" ]
+			},
+			"uci": [ "eay_ota" ]
+		}
+	}
+}
+

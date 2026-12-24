@@ -1,0 +1,385 @@
+#!/bin/sh
+# EAY-OTA: OpenWrt 安全在线固件更新引擎 (Ed25519 验签 + SHA-256 + sysupgrade -T)
+set -u
+
+META_FILE="/etc/ota/meta.conf"
+PUBKEY_FILE="/etc/ota/pubkey.pem"
+WORK_DIR="/tmp/eay-ota"
+PROGRESS_FILE="${WORK_DIR}/progress.json"
+MANIFEST_FILE="${WORK_DIR}/manifest.json"
+FW_FILE="${WORK_DIR}/firmware.img.gz"
+
+mkdir -p "${WORK_DIR}"
+
+OTA_REPO="Eay5/OPENWRT-HOME"
+OTA_PROFILE="unknown"
+OTA_BUILD_TS="0"
+OTA_FIRMWARE_NAME="EAY OpenWrt"
+[ -f "${META_FILE}" ] && . "${META_FILE}"
+
+if [ -d /sys/firmware/efi ]; then
+	BOOT_MODE="efi"
+else
+	BOOT_MODE="legacy"
+fi
+TARGET="${OTA_PROFILE}-${BOOT_MODE}"
+LOCAL_KERNEL="$(uname -r 2>/dev/null | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+[ -n "${LOCAL_KERNEL}" ] || LOCAL_KERNEL="0.0.0"
+
+MIRROR_URL="$(uci -q get eay_ota.main.mirror_url 2>/dev/null | tr -d ' \r\n')"
+KERNEL_ONLY="$(uci -q get eay_ota.main.kernel_only_prompt 2>/dev/null | tr -d ' \r\n')"
+[ -n "${KERNEL_ONLY}" ] || KERNEL_ONLY="1"
+
+json_escape() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | tr '\n' ' ' | tr -d '\r'
+}
+
+set_progress() {
+	local phase="$1"
+	local percent="$2"
+	local msg="$3"
+	printf '{"phase":"%s","percent":%s,"message":"%s","ts":%s}\n' \
+		"$(json_escape "${phase}")" "${percent}" "$(json_escape "${msg}")" "$(date +%s)" > "${PROGRESS_FILE}.tmp"
+	mv -f "${PROGRESS_FILE}.tmp" "${PROGRESS_FILE}"
+}
+
+apply_mirror() {
+	local raw_url="$1"
+	if [ -n "${MIRROR_URL}" ]; then
+		case "${MIRROR_URL}" in
+			*/) printf '%s%s' "${MIRROR_URL}" "${raw_url}" ;;
+			*)  printf '%s/%s' "${MIRROR_URL}" "${raw_url}" ;;
+		esac
+	else
+		printf '%s' "${raw_url}"
+	fi
+}
+
+fetch_file() {
+	local url="$1"
+	local out="$2"
+	local timeout="${3:-20}"
+	local fetch_url
+	fetch_url="$(apply_mirror "${url}")"
+
+	rm -f "${out}"
+	if command -v curl >/dev/null 2>&1; then
+		if curl -fsSL --connect-timeout 10 --max-time "${timeout}" -o "${out}" "${fetch_url}" 2>/dev/null; then
+			return 0
+		fi
+		if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
+			curl -fsSL --connect-timeout 10 --max-time "${timeout}" -o "${out}" "${url}" 2>/dev/null && return 0
+		fi
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		if uclient-fetch -q -T "${timeout}" -O "${out}" "${fetch_url}" 2>/dev/null; then
+			return 0
+		fi
+		if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
+			uclient-fetch -q -T "${timeout}" -O "${out}" "${url}" 2>/dev/null && return 0
+		fi
+	fi
+	return 1
+}
+
+# 语义版本比较：若 $1 > $2 返回 0，否则返回 1
+ver_gt() {
+	local v1="$1"
+	local v2="$2"
+	[ "${v1}" = "${v2}" ] && return 1
+	awk -v a="${v1}" -v b="${v2}" 'BEGIN {
+		n1 = split(a, x, "."); n2 = split(b, y, ".");
+		m = (n1 > n2) ? n1 : n2;
+		for (i = 1; i <= m; i++) {
+			ai = (i <= n1) ? x[i] + 0 : 0;
+			bi = (i <= n2) ? y[i] + 0 : 0;
+			if (ai > bi) exit 0;
+			if (ai < bi) exit 1;
+		}
+		exit 1;
+	}'
+}
+
+verify_signature() {
+	local m_target="$1"
+	local m_kernel="$2"
+	local m_ts="$3"
+	local m_sha="$4"
+	local m_sig="$5"
+
+	if [ ! -s "${PUBKEY_FILE}" ]; then
+		echo "unconfigured"
+		return 0
+	fi
+	if [ -z "${m_sig}" ]; then
+		echo "missing"
+		return 1
+	fi
+	if ! command -v openssl >/dev/null 2>&1; then
+		echo "no_openssl"
+		return 1
+	fi
+
+	printf 'openwrt-eay-ota\ntarget=%s\nkernel=%s\nbuild_ts=%s\nsha256=%s\n' \
+		"${m_target}" "${m_kernel}" "${m_ts}" "${m_sha}" > "${WORK_DIR}/ota.msg"
+
+	if command -v base64 >/dev/null 2>&1; then
+		printf '%s' "${m_sig}" | base64 -d > "${WORK_DIR}/ota.sig" 2>/dev/null || {
+			echo "bad_base64"
+			return 1
+		}
+	else
+		printf '%s\n' "${m_sig}" | openssl base64 -d -A > "${WORK_DIR}/ota.sig" 2>/dev/null || {
+			echo "bad_base64"
+			return 1
+		}
+	fi
+
+	if openssl pkeyutl -verify -rawin -pubin -inkey "${PUBKEY_FILE}" \
+		-in "${WORK_DIR}/ota.msg" -sigfile "${WORK_DIR}/ota.sig" >/dev/null 2>&1; then
+		echo "verified"
+		return 0
+	else
+		echo "invalid"
+		return 1
+	fi
+}
+
+cmd_info() {
+	local has_pubkey="false"
+	[ -s "${PUBKEY_FILE}" ] && has_pubkey="true"
+	printf '{"ok":true,"repo":"%s","profile":"%s","target":"%s","boot_mode":"%s","firmware_name":"%s","local_kernel":"%s","local_build_ts":"%s","has_pubkey":%s,"mirror_url":"%s","kernel_only_prompt":%s}\n' \
+		"$(json_escape "${OTA_REPO}")" \
+		"$(json_escape "${OTA_PROFILE}")" \
+		"$(json_escape "${TARGET}")" \
+		"$(json_escape "${BOOT_MODE}")" \
+		"$(json_escape "${OTA_FIRMWARE_NAME}")" \
+		"$(json_escape "${LOCAL_KERNEL}")" \
+		"$(json_escape "${OTA_BUILD_TS}")" \
+		"${has_pubkey}" \
+		"$(json_escape "${MIRROR_URL}")" \
+		"$([ "${KERNEL_ONLY}" = "1" ] && echo true || echo false)"
+}
+
+cmd_check() {
+	local json_mode="0"
+	[ "${1:-}" = "--json" ] && json_mode="1"
+
+	local feed_url="https://github.com/${OTA_REPO}/releases/download/ota-manifests/latest-${TARGET}.json"
+	if ! fetch_file "${feed_url}" "${MANIFEST_FILE}" 20; then
+		if [ "${json_mode}" = "1" ]; then
+			printf '{"ok":false,"error":"无法获取远端更新清单（请检查网络连接或配置国内 GitHub 加速前缀）","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
+				"$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
+		else
+			echo "错误: 无法获取远端更新清单: ${feed_url}" >&2
+		fi
+		return 1
+	fi
+
+	local m_target m_kernel m_ts m_url m_sha m_sig m_notes m_tag m_changelog
+	m_target="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.target' 2>/dev/null || true)"
+	m_kernel="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.kernel' 2>/dev/null || true)"
+	m_ts="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.build_ts' 2>/dev/null || true)"
+	m_url="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.url' 2>/dev/null || true)"
+	m_sha="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.sha256' 2>/dev/null || true)"
+	m_sig="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.signature' 2>/dev/null || true)"
+	m_notes="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.notes_url' 2>/dev/null || true)"
+	m_tag="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.custom_tag' 2>/dev/null || true)"
+	m_changelog="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.changelog' 2>/dev/null || echo '[]')"
+	[ -n "${m_changelog}" ] || m_changelog="[]"
+
+	# 1. 目标机型防串包校验
+	if [ "${m_target}" != "${TARGET}" ]; then
+		if [ "${json_mode}" = "1" ]; then
+			printf '{"ok":false,"error":"远端清单目标不匹配 (期望 %s，实际 %s)，已拒绝更新"}\n' \
+				"$(json_escape "${TARGET}")" "$(json_escape "${m_target}")"
+		else
+			echo "错误: 目标不匹配 (${TARGET} != ${m_target})" >&2
+		fi
+		return 1
+	fi
+
+	# 2. 下载 URL 白名单与路径穿越校验
+	local allowed_prefix="https://github.com/${OTA_REPO}/releases/download/"
+	case "${m_url}" in
+		"${allowed_prefix}"*) ;;
+		*)
+			if [ "${json_mode}" = "1" ]; then
+				printf '{"ok":false,"error":"固件下载地址不在仓库白名单内，已拒绝"}\n'
+			else
+				echo "错误: 下载地址不在白名单内: ${m_url}" >&2
+			fi
+			return 1
+			;;
+	esac
+	case "${m_url}" in
+		*".."*)
+			if [ "${json_mode}" = "1" ]; then
+				printf '{"ok":false,"error":"固件下载地址包含非法路径字符，已拒绝"}\n'
+			else
+				echo "错误: 下载地址包含非法路径穿越" >&2
+			fi
+			return 1
+			;;
+	esac
+
+	# 3. Ed25519 签名校验
+	local sig_status sig_ok="true"
+	sig_status="$(verify_signature "${m_target}" "${m_kernel}" "${m_ts}" "${m_sha}" "${m_sig}")" || sig_ok="false"
+
+	# 4. 内核版本与构建时间对比
+	local kernel_upgrade="false"
+	local build_upgrade="false"
+	local status="up_to_date"
+
+	if [ -n "${m_kernel}" ] && ver_gt "${m_kernel}" "${LOCAL_KERNEL}"; then
+		kernel_upgrade="true"
+		build_upgrade="true"
+		status="kernel_upgrade"
+	elif [ -n "${m_ts}" ] && [ "${m_ts}" != "${OTA_BUILD_TS}" ]; then
+		if awk -v a="${m_ts}" -v b="${OTA_BUILD_TS}" 'BEGIN { exit !((a + 0) > (b + 0)) }'; then
+			build_upgrade="true"
+			status="build_upgrade"
+		fi
+	fi
+
+	if [ "${json_mode}" = "1" ]; then
+		printf '{"ok":true,"status":"%s","kernel_upgrade":%s,"build_upgrade":%s,"sig_ok":%s,"sig_status":"%s","target":"%s","firmware_name":"%s","local_kernel":"%s","remote_kernel":"%s","local_build_ts":"%s","remote_build_ts":"%s","custom_tag":"%s","url":"%s","sha256":"%s","notes_url":"%s","changelog":%s}\n' \
+			"${status}" "${kernel_upgrade}" "${build_upgrade}" "${sig_ok}" "${sig_status}" \
+			"$(json_escape "${TARGET}")" "$(json_escape "${OTA_FIRMWARE_NAME}")" \
+			"$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${m_kernel}")" \
+			"$(json_escape "${OTA_BUILD_TS}")" "$(json_escape "${m_ts}")" \
+			"$(json_escape "${m_tag}")" "$(json_escape "${m_url}")" \
+			"$(json_escape "${m_sha}")" "$(json_escape "${m_notes}")" \
+			"${m_changelog}"
+	else
+		echo "=== EAY OTA 检查结果 ==="
+		echo "固件标识: ${OTA_FIRMWARE_NAME} (${TARGET})"
+		echo "当前内核: ${LOCAL_KERNEL} (构建 ${OTA_BUILD_TS})"
+		echo "远端内核: ${m_kernel} (构建 ${m_ts})"
+		echo "签名状态: ${sig_status} (有效=${sig_ok})"
+		echo "更新状态: ${status}"
+		[ -n "${m_notes}" ] && echo "发布页面: ${m_notes}"
+	fi
+	[ "${sig_ok}" = "true" ] && return 0 || return 2
+}
+
+do_upgrade() {
+	local keep_cfg="${1:-1}"
+	local force="${2:-0}"
+
+	set_progress "checking" 10 "正在拉取最新固件清单并校验 Ed25519 签名..."
+	local check_json
+	check_json="$(cmd_check --json 2>/dev/null)" || {
+		local err
+		err="$(printf '%s' "${check_json}" | jsonfilter -e '@.error' 2>/dev/null || echo '远端清单拉取或 Ed25519 签名校验失败')"
+		set_progress "error" 0 "${err}"
+		echo "错误: ${err}" >&2
+		return 1
+	}
+
+	local sig_ok status m_url m_sha m_kernel m_ts
+	sig_ok="$(printf '%s' "${check_json}" | jsonfilter -e '@.sig_ok' 2>/dev/null || echo 'false')"
+	status="$(printf '%s' "${check_json}" | jsonfilter -e '@.status' 2>/dev/null || echo 'up_to_date')"
+	m_url="$(printf '%s' "${check_json}" | jsonfilter -e '@.url' 2>/dev/null || true)"
+	m_sha="$(printf '%s' "${check_json}" | jsonfilter -e '@.sha256' 2>/dev/null || true)"
+	m_kernel="$(printf '%s' "${check_json}" | jsonfilter -e '@.remote_kernel' 2>/dev/null || true)"
+	m_ts="$(printf '%s' "${check_json}" | jsonfilter -e '@.remote_build_ts' 2>/dev/null || true)"
+
+	if [ "${sig_ok}" != "true" ]; then
+		set_progress "error" 0 "Ed25519 签名验证失败，已中止升级！"
+		echo "错误: Ed25519 签名验证失败" >&2
+		return 1
+	fi
+
+	if [ "${status}" = "up_to_date" ] && [ "${force}" != "1" ]; then
+		set_progress "error" 0 "当前已是最新版本 (${LOCAL_KERNEL} / ${OTA_BUILD_TS})，无需升级"
+		echo "当前已是最新版本，无需升级"
+		return 0
+	fi
+
+	# 检查 /tmp 剩余内存空间（至少 200MB）
+	local free_mb
+	free_mb="$(df -m /tmp 2>/dev/null | awk 'NR==2 {print $4}')"
+	if [ -n "${free_mb}" ] && [ "${free_mb}" -lt 200 ] 2>/dev/null; then
+		set_progress "error" 0 "/tmp 可用内存不足 (${free_mb}MB < 200MB)，已中止下载"
+		echo "错误: /tmp 可用空间不足 (${free_mb}MB)" >&2
+		return 1
+	fi
+
+	set_progress "downloading" 35 "Ed25519 验签通过！正在下载固件 (Linux ${m_kernel})..."
+	if ! fetch_file "${m_url}" "${FW_FILE}" 300; then
+		rm -f "${FW_FILE}"
+		set_progress "error" 0 "固件下载失败，请检查网络或配置国内 GitHub 加速前缀"
+		echo "错误: 固件下载失败" >&2
+		return 1
+	fi
+
+	set_progress "checksum" 70 "下载完成，正在核对 SHA-256 完整性..."
+	local actual_sha
+	actual_sha="$(sha256sum "${FW_FILE}" | awk '{print $1}')"
+	if [ "${actual_sha}" != "${m_sha}" ]; then
+		rm -f "${FW_FILE}"
+		set_progress "error" 0 "SHA-256 校验失败（固件可能损坏或被篡改），已删除临时文件"
+		echo "错误: SHA-256 校验失败 (期望 ${m_sha}，实际 ${actual_sha})" >&2
+		return 1
+	fi
+
+	set_progress "testing" 85 "SHA-256 校验通过，正在执行 sysupgrade -T 镜像预检..."
+	if ! sysupgrade -T "${FW_FILE}" >/dev/null 2>&1; then
+		rm -f "${FW_FILE}"
+		set_progress "error" 0 "sysupgrade -T 镜像结构校验未通过，已中止刷机"
+		echo "错误: sysupgrade -T 预检失败" >&2
+		return 1
+	fi
+
+	set_progress "flashing" 100 "全部安全校验通过！正在刷写固件并重启路由器，请等待约 1~2 分钟..."
+	sleep 2
+	if [ "${keep_cfg}" = "0" ]; then
+		exec sysupgrade -n "${FW_FILE}"
+	else
+		exec sysupgrade "${FW_FILE}"
+	fi
+}
+
+case "${1:-}" in
+	info)
+		cmd_info
+		;;
+	check)
+		shift
+		cmd_check "$@"
+		;;
+	upgrade)
+		shift
+		keep="1"
+		force="0"
+		while [ $# -gt 0 ]; do
+			case "$1" in
+				--no-keep) keep="0" ;;
+				--keep)    keep="1" ;;
+				--force)   force="1" ;;
+			esac
+			shift
+		done
+		do_upgrade "${keep}" "${force}"
+		;;
+	start-upgrade)
+		keep="${2:-1}"
+		force="${3:-0}"
+		set_progress "checking" 5 "已启动后台升级任务..."
+		nohup /usr/bin/eay-ota upgrade "$([ "${keep}" = "0" ] && echo --no-keep || echo --keep)" "$([ "${force}" = "1" ] && echo --force || echo --keep)" >/tmp/eay-ota/upgrade.log 2>&1 </dev/null &
+		printf '{"ok":true,"started":true}\n'
+		;;
+	status)
+		if [ -f "${PROGRESS_FILE}" ]; then
+			cat "${PROGRESS_FILE}"
+		else
+			printf '{"phase":"idle","percent":0,"message":""}\n'
+		fi
+		;;
+	*)
+		echo "用法: eay-ota {info|check [--json]|upgrade [--keep|--no-keep] [--force]|status}"
+		exit 1
+		;;
+esac
+
