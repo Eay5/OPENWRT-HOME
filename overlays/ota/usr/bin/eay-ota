@@ -1,6 +1,7 @@
 #!/bin/sh
 # EAY-OTA: OpenWrt 安全在线固件更新引擎 (Ed25519 验签 + SHA-256 + sysupgrade -T)
 set -u
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
 
 META_FILE="/etc/ota/meta.conf"
 PUBKEY_FILE="/etc/ota/pubkey.pem"
