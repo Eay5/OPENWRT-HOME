@@ -131,15 +131,14 @@ jobs:
             libreadline-dev libssl-dev libtool libnsl-dev ninja-build patch pkgconf \
             python3 python3-pyelftools python3-setuptools rsync squashfs-tools swig texinfo unzip wget xxd xz-utils zlib1g-dev jq pigz zstd ${EXTRA_BPF_PKGS}
           if command -v pigz >/dev/null 2>&1; then
-            sudo tee /usr/local/bin/gzip >/dev/null <<'GZEOF'
-            #!/bin/sh
-            for a in "$@"; do
-              case "$a" in
-                --rsyncable|--list|-l) exec /usr/bin/gzip "$@" ;;
-              esac
-            done
-            exec pigz -p "$(nproc)" "$@"
-            GZEOF
+            printf '%s\n' \
+              '#!/bin/sh' \
+              'for a in "$@"; do' \
+              '  case "$a" in' \
+              '    --rsyncable|--list|-l|-V|--version) exec /usr/bin/gzip "$@" ;;' \
+              '  esac' \
+              'done' \
+              'exec pigz -p "$(nproc)" "$@"' | sudo tee /usr/local/bin/gzip >/dev/null
             sudo chmod +x /usr/local/bin/gzip
           fi
           sudo ln -sf "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}" /etc/localtime
