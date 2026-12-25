@@ -35,7 +35,20 @@ rm -f files/etc/ota/pubkey.pem
 if [ -n "${OTA_SIGNING_KEY:-}" ]; then
     tmp_key="$(mktemp)"
     chmod 600 "${tmp_key}"
-    printf '%s\n' "${OTA_SIGNING_KEY}" > "${tmp_key}"
+    python3 - "${tmp_key}" <<'PYKEY'
+import os, re, sys
+raw = os.environ.get("OTA_SIGNING_KEY", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+if "\\n" in raw and "\n" not in raw:
+    raw = raw.replace("\\n", "\n")
+m = re.search(r"(-----BEGIN [A-Z0-9 ]+-----)(.*?)(-----END [A-Z0-9 ]+-----)", raw, re.DOTALL)
+if m:
+    b64 = re.sub(r"\s+", "", m.group(2))
+    wrapped = "\n".join(b64[i:i+64] for i in range(0, len(b64), 64))
+    out = f"{m.group(1)}\n{wrapped}\n{m.group(3)}\n"
+else:
+    out = raw + "\n"
+open(sys.argv[1], "w", encoding="utf-8", newline="\n").write(out)
+PYKEY
     if openssl pkey -in "${tmp_key}" -pubout -out files/etc/ota/pubkey.pem 2>/dev/null; then
         echo "  -> Ed25519 公钥已从 OTA_SIGNING_KEY 派生并注入 /etc/ota/pubkey.pem"
     else

@@ -116,20 +116,35 @@ def sha256_file(path):
     return h.hexdigest().lower()
 
 
+def normalize_pem(raw_text):
+    """兼容单行粘贴、CRLF、转义 \\n 等常见 GitHub Secret 格式问题，规范化为标准 PEM"""
+    s = raw_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if "\\n" in s and "\n" not in s:
+        s = s.replace("\\n", "\n")
+    m = re.search(r"(-----BEGIN [A-Z0-9 ]+-----)(.*?)(-----END [A-Z0-9 ]+-----)", s, re.DOTALL)
+    if m:
+        header, body, footer = m.group(1), m.group(2), m.group(3)
+        b64 = re.sub(r"\s+", "", body)
+        wrapped = "\n".join(b64[i:i + 64] for i in range(0, len(b64), 64))
+        return f"{header}\n{wrapped}\n{footer}\n", header
+    return s + "\n", (s.splitlines()[0][:40] if s else "")
+
+
 def sign_payload(signing_key_pem, target, kernel, build_ts, sha256_hex):
     if not signing_key_pem or not signing_key_pem.strip():
         return ""
+    norm_pem, header = normalize_pem(signing_key_pem)
     msg = f"openwrt-eay-ota\ntarget={target}\nkernel={kernel}\nbuild_ts={build_ts}\nsha256={sha256_hex}\n"
     with tempfile.TemporaryDirectory() as td:
         key_path = os.path.join(td, "key.pem")
         msg_path = os.path.join(td, "msg.txt")
         sig_path = os.path.join(td, "sig.bin")
         with open(key_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(signing_key_pem.strip() + "\n")
+            f.write(norm_pem)
         os.chmod(key_path, 0o600)
         with open(msg_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(msg)
-        run_cmd(
+        r = run_cmd(
             [
                 "openssl",
                 "pkeyutl",
@@ -142,8 +157,12 @@ def sign_payload(signing_key_pem, target, kernel, build_ts, sha256_hex):
                 "-out",
                 sig_path,
             ],
-            check=True,
+            check=False,
         )
+        if r.returncode != 0:
+            err_msg = (r.stderr or r.stdout or "").strip()
+            print(f"::warning::Ed25519 签名失败 (header={header}): {err_msg}。请检查 GitHub Secret OTA_SIGNING_KEY 是否为完整的 Ed25519 私钥 (openssl genpkey -algorithm ED25519)。本次将回退为无签名清单发布。")
+            return ""
         sig_bytes = open(sig_path, "rb").read()
         return base64.b64encode(sig_bytes).decode("ascii")
 
