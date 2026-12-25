@@ -102,14 +102,23 @@ IMPACT_MAP = {
 }
 
 
-def fetch_raw(url, timeout=15):
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "eay-ota-watch"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        print(f"  [warn] fetch failed {url}: {e}", file=sys.stderr)
-        return ""
+def fetch_raw(url, timeout=15, retries=3):
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "eay-ota-watch"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", errors="ignore")
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return ""
+            last_err = e
+        except Exception as e:
+            last_err = e
+        if attempt < retries:
+            time.sleep(attempt)
+    print(f"  [warn] fetch failed {url}: {last_err}", file=sys.stderr)
+    return ""
 
 
 def parse_makefile_ver(url, var="PKG_VERSION"):
@@ -120,17 +129,23 @@ def parse_makefile_ver(url, var="PKG_VERSION"):
     return m.group(1).strip() if m else ""
 
 
-def parse_kernel_ver(url, series):
-    text = fetch_raw(url)
-    if not text:
-        return ""
-    m = re.search(rf"^LINUX_VERSION-{re.escape(series)}\s*[:?]?=\s*([^\s#]+)", text, re.MULTILINE)
-    if not m:
-        return ""
-    val = m.group(1).strip()
-    if val.startswith("."):
-        return f"{series}{val}"
-    return val
+def parse_kernel_ver(urls, series):
+    if isinstance(urls, str):
+        urls = [urls]
+    for url in urls:
+        text = fetch_raw(url)
+        if not text:
+            continue
+        m = re.search(rf"^LINUX_VERSION-{re.escape(series)}\s*[:?]?=\s*([^\s#]*)", text, re.MULTILINE)
+        if not m:
+            continue
+        val = m.group(1).strip()
+        if not val:
+            return series
+        if val.startswith("."):
+            return f"{series}{val}"
+        return val
+    return ""
 
 
 def git_ls_head(repo_url, ref="HEAD"):
@@ -180,8 +195,14 @@ def git_latest_tag(repo_url, pattern, exclude=None):
 def collect_current_state():
     print("=== 正在并发巡检上游内核与核心组件版本 ===")
     tasks = {
-        "kernel_618":  lambda: parse_kernel_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/kernel-6.18", "6.18"),
-        "kernel_73":   lambda: parse_kernel_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3", "7.3"),
+        "kernel_618":  lambda: parse_kernel_ver([
+            "https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/target/linux/generic/kernel-6.18",
+            "https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/kernel-6.18",
+        ], "6.18"),
+        "kernel_73":   lambda: parse_kernel_ver([
+            "https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3",
+            "https://raw.githubusercontent.com/coolsnowwolf/lede/master/target/linux/generic/kernel-7.3",
+        ], "7.3"),
         "sing_box":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/sing-box/Makefile"),
         "adguardhome": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/adguardhome/Makefile"),
         "homeproxy":   lambda: git_ls_head("https://github.com/immortalwrt/homeproxy.git", "refs/heads/master"),
@@ -194,9 +215,9 @@ def collect_current_state():
         "r8125_73":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8125/Makefile"),
         "r8126_73":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/kernel/r8126/Makefile"),
         "fw4_618":     lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
-        "dnsmasq_618": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/services/dnsmasq/Makefile"),
+        "dnsmasq_618": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/package/network/services/dnsmasq/Makefile", "PKG_UPSTREAM_VERSION"),
         "fw4_73":      lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/config/firewall4/Makefile", "PKG_SOURCE_DATE"),
-        "dnsmasq_73":  lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile"),
+        "dnsmasq_73":  lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile", "PKG_UPSTREAM_VERSION"),
     }
     state = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -263,8 +284,8 @@ def write_output(key, value):
 
 
 def is_valid_value(key, val):
-    """过滤 GitHub 502/HTML 异常页面，避免网络抖动误判为版本变更"""
-    if not val or "<" in val or ">" in val or len(val) > 64:
+    """过滤 GitHub 502/HTML 异常页面或未展开的 Makefile 宏，避免误判为版本变更"""
+    if not val or "<" in val or ">" in val or "$(" in val or len(val) > 64:
         return False
     if key == "kernel_618":
         return bool(re.match(r"^6\.18(\.[0-9]+)?$", val))
