@@ -50,27 +50,15 @@ return baseclass.extend({
 			'style': 'width:100%;'
 		});
 
-		var statusText = E('span', { 'style': 'font-size:13px;' }, _('正在检查在线更新...'));
-		var badgeSlot = E('span');
-		var detailBox = E('div', { 'style': 'margin-top:8px;' });
-		var progressBox = E('div', { 'style': 'display:none;margin-top:10px;max-width:520px;' });
-
 		var keepConfigCheckbox = E('input', { 'type': 'checkbox', 'checked': 'checked', 'style': 'margin-right:5px;vertical-align:middle;' });
 		var kernelOnlyCheckbox = E('input', { 'type': 'checkbox', 'checked': 'checked', 'style': 'margin-right:5px;vertical-align:middle;' });
 
-		var btnCheck = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action' }, _('检查在线更新'));
-		var btnUpgrade = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'style': 'display:none;' }, _('验签并一键升级'));
+		var btnCheck = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action' }, _('在线更新'));
+		var btnUpgrade = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'style': 'display:none;' }, _('一键升级'));
 
-		var mirrorInput = E('input', {
-			'type': 'text',
-			'class': 'cbi-input-text',
-			'placeholder': '可选：国内加速前缀，如 https://ghfast.top/（留空直连 GitHub）',
-			'style': 'min-width:240px;max-width:380px;'
-		});
-		var btnSaveMirror = E('button', { 'type': 'button', 'class': 'btn cbi-button' }, _('保存'));
-
+		// 按钮行固定在最上方，不受下方提示信息挤压抖动
 		var actionBar = E('div', {
-			'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;'
+			'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;'
 		}, [
 			btnCheck,
 			btnUpgrade,
@@ -79,7 +67,24 @@ return baseclass.extend({
 			])
 		]);
 
-		var advSettings = E('details', { 'style': 'margin-top:10px;font-size:12px;opacity:0.85;' }, [
+		var statusRow = E('div', { 'style': 'margin-top:8px;line-height:1.6;min-height:20px;' });
+		var statusText = E('span', { 'style': 'font-size:12px;opacity:0.85;' }, _('正在检测版本...'));
+		var badgeSlot = E('span');
+		statusRow.appendChild(statusText);
+		statusRow.appendChild(badgeSlot);
+
+		var detailBox = E('div', { 'style': 'margin-top:6px;' });
+		var progressBox = E('div', { 'style': 'display:none;margin-top:8px;max-width:520px;' });
+
+		var mirrorInput = E('input', {
+			'type': 'text',
+			'class': 'cbi-input-text',
+			'placeholder': '可选：国内加速前缀，如 https://ghproxy.net/（留空直连 GitHub）',
+			'style': 'min-width:240px;max-width:380px;'
+		});
+		var btnSaveMirror = E('button', { 'type': 'button', 'class': 'btn cbi-button' }, _('保存'));
+
+		var advSettings = E('details', { 'style': 'margin-top:8px;font-size:12px;opacity:0.85;' }, [
 			E('summary', { 'style': 'cursor:pointer;' }, _('在线更新设置（国内加速镜像 / 提示策略）')),
 			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;' }, [
 				mirrorInput,
@@ -90,17 +95,18 @@ return baseclass.extend({
 			])
 		]);
 
-		wrapper.appendChild(E('div', { 'style': 'line-height:1.6;padding-top:4px;' }, [ statusText, badgeSlot ]));
+		wrapper.appendChild(actionBar);
+		wrapper.appendChild(statusRow);
 		wrapper.appendChild(detailBox);
 		wrapper.appendChild(progressBox);
-		wrapper.appendChild(actionBar);
 		wrapper.appendChild(advSettings);
 
 		var state = { info: null, check: null, polling: false };
 
 		function renderSigBadge(res) {
 			badgeSlot.innerHTML = '';
-			if (!res)
+			// 仅在成功拉取到远端清单时才展示签名状态，避免网络超时误报“签名校验失败”
+			if (!res || !res.ok)
 				return;
 			if (res.sig_status === 'verified') {
 				badgeSlot.appendChild(makeBadge('Ed25519 验签通过', 'rgba(22,163,74,0.12)', '#15803d', 'rgba(22,163,74,0.32)'));
@@ -117,8 +123,14 @@ return baseclass.extend({
 			renderSigBadge(res);
 
 			if (!res || !res.ok) {
-				statusText.textContent = (res && res.error) ? res.error : _('检查更新失败，请确认网络连通性或配置国内加速前缀');
+				var rawErr = (res && res.error) ? String(res.error) : '';
+				if (/timed out|timeout/i.test(rawErr)) {
+					statusText.textContent = _('连接 GitHub 超时，请在下方「在线更新设置」配置国内加速镜像后重试');
+				} else {
+					statusText.textContent = rawErr || _('无法获取远端更新清单，请检查网络或在下方配置国内加速前缀');
+				}
 				statusText.style.color = '#b91c1c';
+				statusText.style.fontWeight = '400';
 				return;
 			}
 
@@ -162,14 +174,14 @@ return baseclass.extend({
 			if ((res.kernel_upgrade || res.build_upgrade) && res.sig_ok) {
 				btnUpgrade.style.display = '';
 				btnUpgrade.textContent = res.kernel_upgrade
-					? _('在线升级到 Linux ' + res.remote_kernel)
+					? _('升级到 Linux ' + res.remote_kernel)
 					: _('更新到新构建版');
 			}
 		}
 
 		function doCheck() {
 			btnCheck.disabled = true;
-			btnCheck.textContent = _('检查中...');
+			btnCheck.textContent = _('检测中...');
 			return callOtaCheck().then(function(res) {
 				state.check = res;
 				renderCheckResult(res);
@@ -177,7 +189,7 @@ return baseclass.extend({
 				renderCheckResult({ ok: false, error: String(err) });
 			}).finally(function() {
 				btnCheck.disabled = false;
-				btnCheck.textContent = _('检查在线更新');
+				btnCheck.textContent = _('在线更新');
 			});
 		}
 
@@ -225,8 +237,7 @@ return baseclass.extend({
 			btnSaveMirror.disabled = true;
 			callOtaSetConfig(mirrorInput.value.trim(), kernelOnlyCheckbox.checked).then(function() {
 				ui.addNotification(null, E('p', _('OTA 设置已保存')), 'info');
-				if (state.check)
-					renderCheckResult(state.check);
+				doCheck();
 			}).catch(function(err) {
 				ui.addNotification(null, E('p', _('保存失败：') + String(err)), 'error');
 			}).finally(function() {

@@ -58,17 +58,17 @@ apply_mirror() {
 fetch_file() {
 	local url="$1"
 	local out="$2"
-	local timeout="${3:-20}"
+	local timeout="${3:-10}"
 	local fetch_url
 	fetch_url="$(apply_mirror "${url}")"
 
 	rm -f "${out}"
 	if command -v curl >/dev/null 2>&1; then
-		if curl -fsSL --connect-timeout 10 --max-time "${timeout}" -o "${out}" "${fetch_url}" 2>/dev/null; then
+		if curl -fsSL --connect-timeout 4 --max-time "${timeout}" -o "${out}" "${fetch_url}" 2>/dev/null; then
 			return 0
 		fi
 		if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
-			curl -fsSL --connect-timeout 10 --max-time "${timeout}" -o "${out}" "${url}" 2>/dev/null && return 0
+			curl -fsSL --connect-timeout 4 --max-time "${timeout}" -o "${out}" "${url}" 2>/dev/null && return 0
 		fi
 	elif command -v uclient-fetch >/dev/null 2>&1; then
 		if uclient-fetch -q -T "${timeout}" -O "${out}" "${fetch_url}" 2>/dev/null; then
@@ -165,7 +165,7 @@ cmd_check() {
 	[ "${1:-}" = "--json" ] && json_mode="1"
 
 	local feed_url="https://github.com/${OTA_REPO}/releases/download/ota-manifests/latest-${TARGET}.json"
-	if ! fetch_file "${feed_url}" "${MANIFEST_FILE}" 20; then
+	if ! fetch_file "${feed_url}" "${MANIFEST_FILE}" 10; then
 		if [ "${json_mode}" = "1" ]; then
 			printf '{"ok":false,"error":"无法获取远端更新清单（请检查网络连接或配置国内 GitHub 加速前缀）","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
 				"$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
