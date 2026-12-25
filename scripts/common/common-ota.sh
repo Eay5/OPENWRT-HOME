@@ -87,7 +87,7 @@ for fp in candidates:
     text = text[:last_req.end()] + "\n'require eayota';" + text[last_req.end():]
 
     # 优先：直接作为原生 LuCI form.DummyValue 注入到「更新固件 (Flash new firmware image)」区块的 handleSysupgrade 按钮正下方
-    text = text.replace("o.inputtitle = _('Flash image...');", "o.inputtitle = _('离线更新');")
+    text = text.replace("_('Flash image...')", "_('离线更新')")
     m_sys = re.search(r"(o\.onclick\s*=\s*L\.bind\(this\.handleSysupgrade[^\n]*\n)", text)
     if m_sys:
         ota_opt = (
