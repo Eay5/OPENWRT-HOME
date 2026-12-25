@@ -62,7 +62,7 @@ env:
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
-  CCACHE_MAXSIZE: 1G
+  CCACHE_MAXSIZE: 1.5G
   CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
   CCACHE_NOHASHDIR: "true"
   CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
@@ -122,15 +122,26 @@ jobs:
           echo "=== 2. Installing official coolsnowwolf/lede README dependencies (Ubuntu 24.04 compatible) ==="
           EXTRA_BPF_PKGS=""
           if [ "${CONFIG_SYNC_MODE}" = "honk" ]; then
-            EXTRA_BPF_PKGS="dwarves libbpf-dev"
+            EXTRA_BPF_PKGS="clang llvm dwarves libbpf-dev"
           fi
-          sudo -E apt -y --no-install-recommends install antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
-            xorriso git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
+          sudo -E apt -y --no-install-recommends install autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
+            xorriso git gperf libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
             libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
-            libreadline-dev libssl-dev libtool llvm lrzsz libnsl-dev ninja-build p7zip p7zip-full patch pkgconf \
-            python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion \
-            swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd xz-utils zlib1g-dev jq pigz zstd ${EXTRA_BPF_PKGS}
+            libreadline-dev libssl-dev libtool libnsl-dev ninja-build patch pkgconf \
+            python3 python3-pyelftools python3-setuptools rsync squashfs-tools swig texinfo unzip wget xxd xz-utils zlib1g-dev jq pigz zstd ${EXTRA_BPF_PKGS}
+          if command -v pigz >/dev/null 2>&1; then
+            sudo tee /usr/local/bin/gzip >/dev/null <<'GZEOF'
+            #!/bin/sh
+            for a in "$@"; do
+              case "$a" in
+                --rsyncable|--list|-l) exec /usr/bin/gzip "$@" ;;
+              esac
+            done
+            exec pigz -p "$(nproc)" "$@"
+            GZEOF
+            sudo chmod +x /usr/local/bin/gzip
+          fi
           sudo ln -sf "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}" /etc/localtime
           echo "${TZ:-Asia/Shanghai}" | sudo tee /etc/timezone >/dev/null
           echo "BUILD_ID=$(date +%Y%m%d%H%M%S)-$RANDOM" >> "$GITHUB_ENV"
@@ -215,9 +226,8 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: openwrt/.gocache
-          key: ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
+          key: ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.ccache_scope }}
           restore-keys: |
-            ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-
             ${{ runner.os }}-lede-gocache-${{ env.KERNEL_SERIES }}-
             ${{ runner.os }}-lede-gocache-
 
@@ -311,6 +321,10 @@ jobs:
           ensure_config CONFIG_CCACHE y
           ensure_config CONFIG_TARGET_OPTIONS y
           ensure_config CONFIG_TARGET_OPTIMIZATION '"-O2 -pipe -march=x86-64-v3"'
+          ensure_config CONFIG_TARGET_ROOTFS_EXT4FS n
+          ensure_config CONFIG_TARGET_ROOTFS_SQUASHFS y
+          ensure_config CONFIG_GRUB_IMAGES y
+          ensure_config CONFIG_GRUB_EFI_IMAGES y
           ensure_config CONFIG_TESTING_KERNEL y
           ensure_config CONFIG_USE_APK y
           ensure_config CONFIG_PACKAGE_opkg n
@@ -587,6 +601,10 @@ jobs:
           path: openwrt/.ccache
           key: ${{ steps.restore_ccache.outputs.cache-primary-key }}
 
+      - name: Prune stale Go build cache
+        if: always() && !cancelled() && steps.restore_gocache.outputs.cache-hit != 'true'
+        run: find openwrt/.gocache -type f -atime +7 -delete 2>/dev/null || true
+
       - name: Save Go build cache
         if: always() && !cancelled() && steps.restore_gocache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
@@ -644,42 +662,12 @@ jobs:
           sha256sum *.img.gz > sha256sums 2>/dev/null || true
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
 
-      - name: Upload firmware artifact (ext4-combined-efi)
+      - name: Upload firmware artifacts
         if: env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.FIRMWARE_PREFIX }}-ext4-combined-efi${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}/*-ext4-combined-efi.img.gz
-          retention-days: 5
-          compression-level: 0
-          if-no-files-found: ignore
-
-      - name: Upload firmware artifact (ext4-combined)
-        if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v6
-        with:
-          name: ${{ env.FIRMWARE_PREFIX }}-ext4-combined${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}/*-ext4-combined.img.gz
-          retention-days: 5
-          compression-level: 0
-          if-no-files-found: ignore
-
-      - name: Upload firmware artifact (squashfs-combined-efi)
-        if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v6
-        with:
-          name: ${{ env.FIRMWARE_PREFIX }}-squashfs-combined-efi${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}/*-squashfs-combined-efi.img.gz
-          retention-days: 5
-          compression-level: 0
-          if-no-files-found: ignore
-
-      - name: Upload firmware artifact (squashfs-combined)
-        if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v6
-        with:
-          name: ${{ env.FIRMWARE_PREFIX }}-squashfs-combined${{ env.FILE_DATE }}
-          path: ${{ env.FIRMWARE }}/*-squashfs-combined.img.gz
+          name: ${{ env.FIRMWARE_PREFIX }}-images${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}/*.img.gz
           retention-days: 5
           compression-level: 0
           if-no-files-found: ignore
