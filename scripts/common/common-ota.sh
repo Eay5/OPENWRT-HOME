@@ -86,60 +86,21 @@ for fp in candidates:
     last_req = req_matches[-1]
     text = text[:last_req.end()] + "\n'require eayota';" + text[last_req.end():]
 
-    m_ext = re.search(r"return\s+view\.extend\s*\(\s*\{", text)
-    idx = text.rfind("});")
-    if m_ext and idx != -1:
-        text = re.sub(
-            r"return\s+view\.extend\s*\(\s*\{",
-            "var _eayFlashDef = ({",
-            text,
-            count=1,
+    # 优先：直接作为原生 LuCI form.DummyValue 注入到「更新固件 (Flash new firmware image)」区块的 handleSysupgrade 按钮正下方
+    m_sys = re.search(r"(o\.onclick\s*=\s*L\.bind\(this\.handleSysupgrade[^\n]*\n)", text)
+    if m_sys:
+        ota_opt = (
+            "\t\t\to = ss.option(form.DummyValue, 'eay_ota', _('在线固件更新 (OTA)'));\n"
+            "\t\t\to.renderWidget = function() {\n"
+            "\t\t\t\treturn (typeof eayota !== 'undefined' && eayota && eayota.renderPanel) ? eayota.renderPanel() : E('div');\n"
+            "\t\t\t};\n"
         )
-        idx = text.rfind("});")
-        wrapper = """});
-var _origEayRender = _eayFlashDef.render;
-_eayFlashDef.render = function() {
-	var res = _origEayRender.apply(this, arguments);
-	return Promise.resolve(res).then(function(node) {
-		try {
-			if (typeof eayota !== 'undefined' && eayota && typeof eayota.renderPanel === 'function' && node) {
-				var panel = eayota.renderPanel();
-				var targetSec = null;
-				if (node.querySelectorAll) {
-					var headings = node.querySelectorAll('h3');
-					for (var i = 0; i < headings.length; i++) {
-						var txt = (headings[i].textContent || '').trim();
-						if (/刷写|升级|Flash/i.test(txt) && !/备份|Backup/i.test(txt)) {
-							targetSec = headings[i].parentNode;
-							break;
-						}
-					}
-					if (!targetSec) {
-						var actionsTab = node.querySelector('[data-tab="actions"]');
-						var secs = (actionsTab || node).querySelectorAll('.cbi-section');
-						if (secs.length > 0)
-							targetSec = secs[secs.length - 1];
-					}
-				}
-				if (targetSec) {
-					var secNode = targetSec.querySelector('.cbi-section-node');
-					(secNode || targetSec).appendChild(panel);
-				} else if (node.appendChild) {
-					node.appendChild(panel);
-				}
-			}
-		} catch (err) {}
-		return node;
-	});
-};
-return view.extend(_eayFlashDef);
-"""
-        text = text[:idx] + wrapper + text[idx + 3:]
+        text = text[:m_sys.end()] + ota_opt + text[m_sys.end():]
         open(fp, "w", encoding="utf-8", newline="\n").write(text)
         patched_src = fp
-        print(f"  -> Patched LuCI flash.js successfully: {fp}")
+        print(f"  -> Patched LuCI flash.js natively inside sysupgrade section: {fp}")
     else:
-        print(f"  -> WARNING: could not locate view.extend in {fp}")
+        print(f"  -> WARNING: could not locate handleSysupgrade in {fp}")
 
 if patched_src:
     dst = "files/www/luci-static/resources/view/system/flash.js"

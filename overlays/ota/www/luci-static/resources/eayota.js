@@ -47,7 +47,7 @@ return baseclass.extend({
 	renderPanel: function() {
 		var wrapper = E('div', {
 			'id': 'eay-ota-inline',
-			'style': 'margin-top:14px;padding-top:14px;border-top:1px solid rgba(128,128,128,0.18);'
+			'style': 'width:100%;'
 		});
 
 		var statusText = E('span', { 'style': 'font-size:13px;' }, _('正在检查在线更新...'));
@@ -90,18 +90,11 @@ return baseclass.extend({
 			])
 		]);
 
-		var row = E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, _('在线固件更新 (OTA)')),
-			E('div', { 'class': 'cbi-value-field' }, [
-				E('div', { 'style': 'line-height:1.6;' }, [ statusText, badgeSlot ]),
-				detailBox,
-				progressBox,
-				actionBar,
-				advSettings
-			])
-		]);
-
-		wrapper.appendChild(row);
+		wrapper.appendChild(E('div', { 'style': 'line-height:1.6;padding-top:4px;' }, [ statusText, badgeSlot ]));
+		wrapper.appendChild(detailBox);
+		wrapper.appendChild(progressBox);
+		wrapper.appendChild(actionBar);
+		wrapper.appendChild(advSettings);
 
 		var state = { info: null, check: null, polling: false };
 
