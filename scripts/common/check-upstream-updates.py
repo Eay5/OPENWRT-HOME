@@ -220,7 +220,7 @@ def collect_current_state():
         "dnsmasq_73":  lambda: parse_makefile_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/package/network/services/dnsmasq/Makefile", "PKG_UPSTREAM_VERSION"),
     }
     state = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         future_map = {pool.submit(fn): key for key, fn in tasks.items()}
         for fut in concurrent.futures.as_completed(future_map):
             key = future_map[fut]
@@ -368,7 +368,7 @@ def main():
     else:
         for k, new_v in curr.items():
             old_v = prev.get(k, "")
-            if new_v and old_v and new_v != old_v:
+            if new_v and old_v and is_valid_value(k, old_v) and new_v != old_v:
                 label = ITEM_LABELS.get(k, k)
                 desc = f"{label}：{old_v} → {new_v}"
                 changed_items.append(desc)
@@ -457,7 +457,7 @@ def main():
     else:
         print("=== 上游内核与核心组件均无变化，跳过本次编译 ===")
 
-    if not dry_run and (prev is None or triggered or (changed_items and not deferred_targets)):
+    if not dry_run and (prev is None or triggered or (changed_items and not deferred_targets) or any(merged.get(k) != (prev or {}).get(k) for k in curr)):
         save_state(repo, merged)
         print("已更新 ota-manifests/upstream-state.json。")
 
