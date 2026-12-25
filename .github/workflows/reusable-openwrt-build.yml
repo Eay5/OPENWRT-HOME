@@ -125,7 +125,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # 中文注释：已移除 setup-node / setup-go。它们安装在 /opt/hostedtoolcache，随后会被下方清理磁盘步骤删除，
       # 而 OpenWrt 自带 golang 宿主编译链，不依赖 Runner 上的 Go，因此这两步纯属浪费时间。
@@ -214,7 +214,7 @@ jobs:
 
       - name: Restore download cache
         id: restore_dl_cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/dl
           key: ${{ runner.os }}-openwrt-dl-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.dl_scope }}-${{ github.run_id }}
@@ -236,7 +236,7 @@ jobs:
 
       - name: Restore shared toolchain cache
         id: restore_toolchain_cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             openwrt/staging_dir/host
@@ -245,7 +245,7 @@ jobs:
 
       - name: Restore shared hostpkg cache (golang/cmake/python3 host tools)
         id: restore_hostpkg_cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/staging_dir/hostpkg
           key: ${{ runner.os }}-openwrt-hostpkg-x86_64-${{ env.REPO_BRANCH }}-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.toolchain_hash }}-${{ steps.cache_scope.outputs.ccache_scope }}
@@ -255,7 +255,7 @@ jobs:
 
       - name: Restore ccache
         id: restore_ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/.ccache
           key: ${{ runner.os }}-openwrt-ccache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
@@ -267,7 +267,7 @@ jobs:
 
       - name: Restore Go build cache
         id: restore_gocache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/.gocache
           key: ${{ runner.os }}-openwrt-gocache-${{ env.KERNEL_SERIES }}-${{ steps.cache_scope.outputs.config_name }}-${{ steps.cache_scope.outputs.ccache_scope }}
@@ -750,7 +750,7 @@ jobs:
 
       - name: Save shared toolchain cache
         if: success() && steps.restore_toolchain_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             openwrt/staging_dir/host
@@ -759,7 +759,7 @@ jobs:
 
       - name: Upload toolchain logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.toolchain_log_name }}-${{ inputs.firmware_artifact_prefix }}-${{ env.BUILD_ID }}
           retention-days: 3
@@ -846,7 +846,7 @@ jobs:
 
       - name: Upload build log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.build_log_name }}-${{ inputs.firmware_artifact_prefix }}-${{ env.BUILD_ID }}
           retention-days: 3
@@ -867,28 +867,28 @@ jobs:
 
       - name: Save download cache
         if: always() && !cancelled() && steps.dl_cache_check.outputs.should_save == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: openwrt/dl
           key: ${{ steps.restore_dl_cache.outputs.cache-primary-key }}
 
       - name: Save shared hostpkg cache
         if: always() && !cancelled() && steps.restore_hostpkg_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: openwrt/staging_dir/hostpkg
           key: ${{ steps.restore_hostpkg_cache.outputs.cache-primary-key }}
 
       - name: Save ccache
         if: always() && !cancelled() && steps.restore_ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: openwrt/.ccache
           key: ${{ steps.restore_ccache.outputs.cache-primary-key }}
 
       - name: Save Go build cache
         if: always() && !cancelled() && steps.restore_gocache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: openwrt/.gocache
           key: ${{ steps.restore_gocache.outputs.cache-primary-key }}
@@ -952,7 +952,7 @@ jobs:
 
       - name: Upload bin directory
         if: env.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.bin_artifact_prefix }}${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin
@@ -1098,7 +1098,7 @@ jobs:
 
       - name: Upload package versions artifact
         if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Package-Versions${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           retention-days: 5
@@ -1175,7 +1175,7 @@ jobs:
 
       - name: Upload firmware artifact (ext4-combined-efi)
         if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-ext4-combined-efi${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}/*-ext4-combined-efi.img.gz
@@ -1185,7 +1185,7 @@ jobs:
 
       - name: Upload firmware artifact (ext4-combined)
         if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-ext4-combined${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}/*-ext4-combined.img.gz
@@ -1195,7 +1195,7 @@ jobs:
 
       - name: Upload firmware artifact (squashfs-combined-efi)
         if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-squashfs-combined-efi${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}/*-squashfs-combined-efi.img.gz
@@ -1205,7 +1205,7 @@ jobs:
 
       - name: Upload firmware artifact (squashfs-combined)
         if: env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.firmware_artifact_prefix }}${{ env.DEVICE_NAME }}-squashfs-combined${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}/*-squashfs-combined.img.gz
