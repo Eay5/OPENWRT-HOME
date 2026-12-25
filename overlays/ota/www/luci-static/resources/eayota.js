@@ -21,7 +21,7 @@ var callOtaStatus = rpc.declare({
 var callOtaSetConfig = rpc.declare({
 	object: 'eay-ota',
 	method: 'set_config',
-	params: [ 'mirror_url', 'kernel_only_prompt' ]
+	params: [ 'mirror_url', 'kernel_only_prompt', 'cloud_url' ]
 });
 
 var callOtaUpgrade = rpc.declare({
@@ -76,6 +76,13 @@ return baseclass.extend({
 		var detailBox = E('div', { 'style': 'margin-top:6px;' });
 		var progressBox = E('div', { 'style': 'display:none;margin-top:8px;max-width:520px;' });
 
+		var cloudInput = E('input', {
+			'type': 'text',
+			'class': 'cbi-input-text',
+			'placeholder': '可选：私有 S3/RustFS 域名地址，如 http://s3.example.com/openwrt-ota（留空使用固件内置域名）',
+			'style': 'min-width:240px;max-width:440px;flex:1;'
+		});
+		var cloudHint = E('div', { 'style': 'font-size:11px;opacity:0.7;margin-top:4px;display:none;' });
 		var mirrorInput = E('input', {
 			'type': 'text',
 			'class': 'cbi-input-text',
@@ -85,8 +92,14 @@ return baseclass.extend({
 		var btnSaveMirror = E('button', { 'type': 'button', 'class': 'btn cbi-button' }, _('保存'));
 
 		var advSettings = E('details', { 'style': 'margin-top:8px;font-size:12px;opacity:0.85;' }, [
-			E('summary', { 'style': 'cursor:pointer;' }, _('在线更新设置（国内加速镜像 / 提示策略）')),
+			E('summary', { 'style': 'cursor:pointer;' }, _('在线更新设置（私有云域名 / 加速镜像 / 提示策略）')),
 			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;' }, [
+				E('span', { 'style': 'min-width:72px;opacity:0.8;' }, _('私有云源：')),
+				cloudInput
+			]),
+			cloudHint,
+			E('div', { 'style': 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;' }, [
+				E('span', { 'style': 'min-width:72px;opacity:0.8;' }, _('加速前缀：')),
 				mirrorInput,
 				btnSaveMirror
 			]),
@@ -135,20 +148,23 @@ return baseclass.extend({
 			}
 
 			var kernelOnly = kernelOnlyCheckbox.checked;
+			var sizeText = (res.file_size && res.file_size > 0)
+				? (' · ' + (res.file_size / 1048576).toFixed(1) + ' MB')
+				: '';
 			statusText.style.color = '';
 
 			if (res.kernel_upgrade) {
-				statusText.textContent = '发现新内核：Linux ' + res.local_kernel + ' → ' + res.remote_kernel;
+				statusText.textContent = '发现新内核：Linux ' + res.local_kernel + ' → ' + res.remote_kernel + sizeText;
 				statusText.style.color = '#15803d';
 				statusText.style.fontWeight = '600';
 			} else if (res.build_upgrade) {
 				statusText.style.fontWeight = kernelOnly ? '400' : '600';
 				statusText.textContent = kernelOnly
-					? '当前内核 Linux ' + res.local_kernel + ' 已是最新（远端有同内核新构建 ' + formatTs(res.remote_build_ts) + '）'
-					: '发现新构建：Linux ' + res.remote_kernel + '（' + formatTs(res.remote_build_ts) + '）';
+					? '当前内核 Linux ' + res.local_kernel + ' 已是最新（远端有同内核新构建 ' + formatTs(res.remote_build_ts) + sizeText + '）'
+					: '发现新构建：Linux ' + res.remote_kernel + '（' + formatTs(res.remote_build_ts) + sizeText + '）';
 			} else {
 				statusText.style.fontWeight = '400';
-				statusText.textContent = '已是最新版本（Linux ' + res.local_kernel + ' · ' + formatTs(res.local_build_ts) + '）';
+				statusText.textContent = '已是最新版本（Linux ' + res.local_kernel + ' · ' + formatTs(res.local_build_ts) + sizeText + '）';
 			}
 
 			if (Array.isArray(res.changelog) && res.changelog.length > 0) {
@@ -298,7 +314,7 @@ return baseclass.extend({
 						waitReconnect(modal);
 						return;
 					}
-					window.setTimeout(tick, 1500);
+					window.setTimeout(tick, 1000);
 				}).catch(function() {
 					state.polling = false;
 					waitReconnect(modal);
@@ -313,7 +329,7 @@ return baseclass.extend({
 
 		btnSaveMirror.addEventListener('click', function() {
 			btnSaveMirror.disabled = true;
-			callOtaSetConfig(mirrorInput.value.trim(), kernelOnlyCheckbox.checked).then(function() {
+			callOtaSetConfig(mirrorInput.value.trim(), kernelOnlyCheckbox.checked, cloudInput.value.trim()).then(function() {
 				ui.addNotification(null, E('p', _('OTA 设置已保存')), 'info');
 				doCheck();
 			}).catch(function(err) {
@@ -350,6 +366,11 @@ return baseclass.extend({
 		callOtaInfo().then(function(info) {
 			state.info = info;
 			if (info && info.ok) {
+				cloudInput.value = info.cloud_url || '';
+				if (info.default_cloud_url) {
+					cloudHint.style.display = '';
+					cloudHint.textContent = '当前固件内置私有云源：' + info.default_cloud_url;
+				}
 				mirrorInput.value = info.mirror_url || '';
 				kernelOnlyCheckbox.checked = (info.kernel_only_prompt !== false);
 				doCheck();

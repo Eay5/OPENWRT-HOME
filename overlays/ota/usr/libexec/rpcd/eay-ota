@@ -3,7 +3,7 @@
 
 case "$1" in
 	list)
-		printf '{"info":{},"check":{},"status":{},"set_config":{"mirror_url":"str","kernel_only_prompt":"bool"},"upgrade":{"keep":"bool","force":"bool"}}\n'
+		printf '{"info":{},"check":{},"status":{},"set_config":{"mirror_url":"str","kernel_only_prompt":"bool","cloud_url":"str"},"upgrade":{"keep":"bool","force":"bool"}}\n'
 		;;
 	call)
 		case "$2" in
@@ -19,9 +19,11 @@ case "$1" in
 			set_config)
 				read -r input
 				mirror="$(printf '%s' "$input" | jsonfilter -e '@.mirror_url' 2>/dev/null || true)"
+				cloud="$(printf '%s' "$input" | jsonfilter -e '@.cloud_url' 2>/dev/null || true)"
 				konly="$(printf '%s' "$input" | jsonfilter -e '@.kernel_only_prompt' 2>/dev/null || true)"
 				uci -q set eay_ota.main=ota
 				uci -q set "eay_ota.main.mirror_url=${mirror}"
+				uci -q set "eay_ota.main.cloud_url=${cloud}"
 				if [ "${konly}" = "false" ] || [ "${konly}" = "0" ]; then
 					uci -q set eay_ota.main.kernel_only_prompt='0'
 				else

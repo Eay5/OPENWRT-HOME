@@ -7,13 +7,18 @@ EAY-OTA CI 签名清单生成与发布脚本：
 4. 将 `latest-<target>.json` 上传覆盖到固定 Release `ota-manifests`
 """
 import base64
+import datetime
 import hashlib
+import hmac
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.parse
 import urllib.request
 
 TRACKED_PACKAGES = [
@@ -223,6 +228,141 @@ def build_changelog(prev, kernel, custom_tag, components, repo_commit):
     return lines
 
 
+def s3_put_file(
+    endpoint,
+    bucket,
+    key,
+    file_path,
+    access_key,
+    secret_key,
+    content_type,
+    sha256_hex=None,
+    cache_control=None,
+    region="us-east-1",
+):
+    """使用纯 Python 标准库实现 AWS SigV4 Path-Style 流式上传，兼容 RustFS / MinIO / R2 / 缤纷云等。"""
+    parsed = urllib.parse.urlsplit(endpoint.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        print(f"::warning::S3 endpoint 无效 ({endpoint})，跳过对象存储上传。")
+        return False
+
+    hostname = parsed.hostname
+    port = parsed.port
+    default_port = 443 if parsed.scheme == "https" else 80
+    if port and port != default_port:
+        host_header = f"{hostname}:{port}"
+        conn_port = port
+    else:
+        host_header = hostname
+        conn_port = default_port
+
+    base_path = parsed.path.rstrip("/")
+    clean_bucket = bucket.strip("/")
+    clean_key = key.lstrip("/")
+    encoded_key = urllib.parse.quote(clean_key, safe="/")
+    raw_uri = f"/{clean_bucket}/{encoded_key}"
+    if base_path and not base_path.endswith(f"/{clean_bucket}"):
+        uri_path = f"{base_path}{raw_uri}"
+    elif base_path and base_path.endswith(f"/{clean_bucket}"):
+        uri_path = f"{base_path}/{encoded_key}"
+    else:
+        uri_path = raw_uri
+
+    payload_hash = (sha256_hex or sha256_file(file_path)).lower()
+    file_size = os.path.getsize(file_path)
+
+    def _hmac_sha256(k, msg):
+        return hmac.new(k, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    for attempt in range(1, 4):
+        conn = None
+        try:
+            now = datetime.datetime.now(datetime.timezone.utc)
+            amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+            date_stamp = now.strftime("%Y%m%d")
+
+            canonical_headers = (
+                f"host:{host_header}\n"
+                f"x-amz-content-sha256:{payload_hash}\n"
+                f"x-amz-date:{amz_date}\n"
+            )
+            signed_headers = "host;x-amz-content-sha256;x-amz-date"
+            canonical_request = (
+                f"PUT\n{uri_path}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+            )
+            scope = f"{date_stamp}/{region}/s3/aws4_request"
+            string_to_sign = (
+                f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
+                f"{hashlib.sha256(canonical_request.encode('utf-8')).hexdigest()}"
+            )
+
+            k_date = _hmac_sha256(("AWS4" + secret_key).encode("utf-8"), date_stamp)
+            k_region = _hmac_sha256(k_date, region)
+            k_service = _hmac_sha256(k_region, "s3")
+            k_signing = _hmac_sha256(k_service, "aws4_request")
+            signature = hmac.new(
+                k_signing, string_to_sign.encode("utf-8"), hashlib.sha256
+            ).hexdigest()
+
+            auth_header = (
+                f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
+                f"SignedHeaders={signed_headers}, Signature={signature}"
+            )
+
+            headers = {
+                "Host": host_header,
+                "Content-Type": content_type,
+                "Content-Length": str(file_size),
+                "x-amz-content-sha256": payload_hash,
+                "x-amz-date": amz_date,
+                "Authorization": auth_header,
+            }
+            if cache_control:
+                headers["Cache-Control"] = cache_control
+
+            if parsed.scheme == "https":
+                conn = http.client.HTTPSConnection(hostname, conn_port, timeout=180)
+            else:
+                conn = http.client.HTTPConnection(hostname, conn_port, timeout=180)
+
+            conn.putrequest("PUT", uri_path, skip_host=True, skip_accept_encoding=True)
+            for hk, hv in headers.items():
+                conn.putheader(hk, hv)
+            conn.endheaders()
+
+            with open(file_path, "rb") as f:
+                while True:
+                    chunk = f.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    conn.send(chunk)
+
+            resp = conn.getresponse()
+            resp_body = resp.read(2048).decode("utf-8", errors="ignore").strip()
+            if 200 <= resp.status < 300:
+                print(
+                    f"S3 upload OK: {uri_path} ({file_size} bytes, HTTP {resp.status})"
+                )
+                return True
+            print(
+                f"::warning::S3 upload failed (attempt {attempt}/3) for {uri_path}: "
+                f"HTTP {resp.status} {resp.reason} {resp_body}"
+            )
+        except Exception as e:
+            print(
+                f"::warning::S3 upload exception (attempt {attempt}/3) for {uri_path}: {e}"
+            )
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        if attempt < 3:
+            time.sleep(attempt * 3)
+    return False
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     profile = os.environ["OTA_PROFILE"]
@@ -233,6 +373,15 @@ def main():
     custom_tag = os.environ.get("CUSTOM_TAG", "").strip()
     signing_key = os.environ.get("OTA_SIGNING_KEY", "").strip()
     repo_commit = os.environ.get("GITHUB_SHA", "")[:12]
+
+    s3_endpoint = os.environ.get("OTA_S3_ENDPOINT", "").strip().rstrip("/")
+    s3_bucket = os.environ.get("OTA_S3_BUCKET", "").strip().strip("/")
+    s3_ak = os.environ.get("OTA_S3_ACCESS_KEY", "").strip()
+    s3_sk = os.environ.get("OTA_S3_SECRET_KEY", "").strip()
+    s3_public = os.environ.get("OTA_S3_PUBLIC_URL", "").strip().rstrip("/")
+    s3_enabled = all([s3_endpoint, s3_bucket, s3_ak, s3_sk])
+    if s3_enabled and not s3_public:
+        s3_public = f"{s3_endpoint}/{s3_bucket}"
 
     ensure_ota_release(repo)
     components = parse_build_manifest(firmware_dir)
@@ -252,10 +401,27 @@ def main():
         for boot_mode, fname in variants:
             target = f"{profile}-{boot_mode}"
             fpath = os.path.join(firmware_dir, fname)
+            file_size = os.path.getsize(fpath)
             sha = sha256_file(fpath)
             sig = sign_payload(signing_key, target, kernel, build_ts, sha)
             prev = fetch_prev_manifest(repo, target)
             changelog = build_changelog(prev, kernel, custom_tag, components, repo_commit)
+
+            cloud_url = ""
+            if s3_enabled:
+                fw_key = f"firmware/{target}.img.gz"
+                print(f"Uploading firmware to S3/RustFS as {fw_key} ({file_size} bytes)...")
+                if s3_put_file(
+                    s3_endpoint,
+                    s3_bucket,
+                    fw_key,
+                    fpath,
+                    s3_ak,
+                    s3_sk,
+                    content_type="application/gzip",
+                    sha256_hex=sha,
+                ):
+                    cloud_url = f"{s3_public}/{fw_key}"
 
             manifest = {
                 "target": target,
@@ -266,7 +432,9 @@ def main():
                 "repo_commit": repo_commit,
                 "custom_tag": custom_tag,
                 "file_name": fname,
+                "file_size": file_size,
                 "url": f"https://github.com/{repo}/releases/download/{release_tag}/{fname}",
+                "cloud_url": cloud_url,
                 "sha256": sha,
                 "signature": sig,
                 "signed": bool(sig),
@@ -294,6 +462,20 @@ def main():
                 ],
                 check=True,
             )
+
+            if s3_enabled:
+                manifest_key = f"latest-{target}.json"
+                print(f"Uploading {manifest_key} to S3/RustFS...")
+                s3_put_file(
+                    s3_endpoint,
+                    s3_bucket,
+                    manifest_key,
+                    out_path,
+                    s3_ak,
+                    s3_sk,
+                    content_type="application/json; charset=utf-8",
+                    cache_control="no-cache",
+                )
 
     print("OTA manifests published successfully.")
 

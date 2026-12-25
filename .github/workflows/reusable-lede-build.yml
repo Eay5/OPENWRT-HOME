@@ -278,6 +278,7 @@ jobs:
       - name: Inject EAY-OTA client & Ed25519 public key
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          OTA_S3_PUBLIC_URL: ${{ secrets.OTA_S3_PUBLIC_URL }}
         run: |
           case "${CONFIG_SYNC_MODE}" in
             physical)  ota_profile="eay-core-lede-${KERNEL_SERIES}";  ota_name="EAY-core (LEDE ${KERNEL_SERIES})" ;;
@@ -741,6 +742,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          OTA_S3_ENDPOINT: ${{ secrets.OTA_S3_ENDPOINT }}
+          OTA_S3_BUCKET: ${{ secrets.OTA_S3_BUCKET }}
+          OTA_S3_ACCESS_KEY: ${{ secrets.OTA_S3_ACCESS_KEY }}
+          OTA_S3_SECRET_KEY: ${{ secrets.OTA_S3_SECRET_KEY }}
+          OTA_S3_PUBLIC_URL: ${{ secrets.OTA_S3_PUBLIC_URL }}
           CUSTOM_TAG: ${{ inputs.custom_firmware_tag }}
         run: |
           python3 scripts/common/publish-ota-manifest.py

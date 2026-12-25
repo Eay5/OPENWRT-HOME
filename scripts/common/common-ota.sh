@@ -21,13 +21,16 @@ if [ -d "${repo_root}/overlays/ota" ]; then
     chmod +x files/usr/bin/eay-ota files/usr/libexec/rpcd/eay-ota files/etc/uci-defaults/99-eay-ota 2>/dev/null || true
 fi
 
-# 2. 写入构建期元数据 /etc/ota/meta.conf
+# 2. 写入构建期元数据 /etc/ota/meta.conf（仅通过 Secret 注入域名，绝不硬编码固定 IP）
 mkdir -p files/etc/ota
+ota_cloud_base="${OTA_S3_PUBLIC_URL:-}"
+ota_cloud_base="${ota_cloud_base%/}"
 cat > files/etc/ota/meta.conf <<EOF
 OTA_REPO="${OTA_REPO}"
 OTA_PROFILE="${OTA_PROFILE}"
 OTA_BUILD_TS="${OTA_BUILD_TS}"
 OTA_FIRMWARE_NAME="${OTA_FIRMWARE_NAME}"
+OTA_CLOUD_BASE="${ota_cloud_base}"
 EOF
 
 # 3. 从环境变量 OTA_SIGNING_KEY 动态派生 Ed25519 公钥写入 /etc/ota/pubkey.pem（私钥绝不落地到 files/）

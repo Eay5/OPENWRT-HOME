@@ -1,4 +1,5 @@
 config ota 'main'
+	option cloud_url ''
 	option mirror_url ''
 	option kernel_only_prompt '1'
 

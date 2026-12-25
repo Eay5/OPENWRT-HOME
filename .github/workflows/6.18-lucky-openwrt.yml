@@ -323,6 +323,7 @@ jobs:
       - name: Inject EAY-OTA client & Ed25519 public key
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          OTA_S3_PUBLIC_URL: ${{ secrets.OTA_S3_PUBLIC_URL }}
         run: |
           ota_profile="eay-lucky-${KERNEL_SERIES}"
           ota_name="EAY-lucky (${KERNEL_SERIES})"
@@ -1231,6 +1232,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+          OTA_S3_ENDPOINT: ${{ secrets.OTA_S3_ENDPOINT }}
+          OTA_S3_BUCKET: ${{ secrets.OTA_S3_BUCKET }}
+          OTA_S3_ACCESS_KEY: ${{ secrets.OTA_S3_ACCESS_KEY }}
+          OTA_S3_SECRET_KEY: ${{ secrets.OTA_S3_SECRET_KEY }}
+          OTA_S3_PUBLIC_URL: ${{ secrets.OTA_S3_PUBLIC_URL }}
           RELEASE_TAG: ${{ env.release_tag }}
           CUSTOM_TAG: ${{ github.event.inputs.custom_name || '' }}
         run: |
