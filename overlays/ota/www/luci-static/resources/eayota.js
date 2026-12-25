@@ -193,37 +193,86 @@ return baseclass.extend({
 			});
 		}
 
-		function pollProgress() {
+		function showUpgradeModal(initialMsg) {
+			var titleEl = E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:10px;' }, _('正在执行在线安全升级 (OTA)'));
+			var msgEl = E('div', { 'id': 'eay-ota-modal-msg', 'style': 'font-size:13px;margin-bottom:10px;line-height:1.6;' }, initialMsg || _('正在启动后台升级任务...'));
+			var barFill = E('div', { 'id': 'eay-ota-modal-bar', 'style': 'height:100%;width:5%;background:#2563eb;transition:width 0.35s ease;' });
+			var barWrap = E('div', { 'style': 'height:8px;border-radius:4px;background:rgba(128,128,128,0.22);overflow:hidden;margin-bottom:12px;' }, [ barFill ]);
+			var tipEl = E('div', { 'id': 'eay-ota-modal-tip', 'style': 'font-size:12px;opacity:0.78;' }, _('升级过程中请勿关闭路由器电源、断开网络或操作其他页面...'));
+			var closeBtn = E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'style': 'display:none;margin-top:14px;',
+				'click': function() { ui.hideModal(); }
+			}, _('关闭'));
+
+			var modalBody = E('div', { 'style': 'padding:6px 2px;' }, [
+				E('div', { 'class': 'spinning', 'id': 'eay-ota-modal-spin', 'style': 'display:inline-block;margin-bottom:8px;padding-left:28px;min-height:20px;' }, titleEl),
+				msgEl,
+				barWrap,
+				tipEl,
+				E('div', { 'style': 'text-align:right;' }, [ closeBtn ])
+			]);
+
+			ui.showModal(_('EAY 在线固件升级'), [ modalBody ]);
+			return { msgEl: msgEl, barFill: barFill, tipEl: tipEl, closeBtn: closeBtn };
+		}
+
+		function waitReconnect(modal) {
+			modal.msgEl.textContent = _('固件刷写中，路由器正在重启...');
+			modal.barFill.style.width = '100%';
+			modal.barFill.style.background = '#16a34a';
+			modal.tipEl.textContent = _('请耐心等待约 1~2 分钟，路由器恢复在线后将自动刷新页面。');
+			var attempts = 0;
+			function ping() {
+				attempts++;
+				window.setTimeout(function() {
+					fetch(window.location.pathname, { cache: 'no-store' }).then(function(r) {
+						if (r && r.ok) {
+							window.location.reload();
+						} else if (attempts < 60) {
+							ping();
+						}
+					}).catch(function() {
+						if (attempts < 60)
+							ping();
+					});
+				}, 3000);
+			}
+			window.setTimeout(ping, 15000);
+		}
+
+		function pollProgress(modal) {
 			if (state.polling)
 				return;
 			state.polling = true;
-			progressBox.style.display = '';
+			progressBox.style.display = 'none';
 
 			function tick() {
 				callOtaStatus().then(function(st) {
 					var pct = (st && typeof st.percent === 'number') ? st.percent : 0;
 					var msg = (st && st.message) ? st.message : _('正在执行...');
-					progressBox.innerHTML = '';
-					progressBox.appendChild(E('div', { 'style': 'font-size:12px;font-weight:600;margin-bottom:4px;' }, msg + ' (' + pct + '%)'));
-					progressBox.appendChild(E('div', { 'style': 'height:5px;border-radius:3px;background:rgba(128,128,128,0.2);overflow:hidden;' }, [
-						E('div', { 'style': 'height:100%;width:' + pct + '%;background:#2563eb;transition:width 0.3s ease;' })
-					]));
+					modal.msgEl.textContent = msg + ' (' + pct + '%)';
+					modal.barFill.style.width = pct + '%';
 
 					if (st && st.phase === 'error') {
 						state.polling = false;
+						modal.barFill.style.background = '#dc2626';
+						modal.tipEl.textContent = _('升级已安全中止，当前系统未受任何影响。');
+						modal.closeBtn.style.display = '';
 						btnUpgrade.disabled = false;
 						btnCheck.disabled = false;
 						return;
 					}
 					if (st && st.phase === 'flashing') {
 						state.polling = false;
+						waitReconnect(modal);
 						return;
 					}
 					window.setTimeout(tick, 1500);
 				}).catch(function() {
-					progressBox.innerHTML = '';
-					progressBox.appendChild(E('div', { 'style': 'font-size:12px;font-weight:600;' }, _('正在刷写并重启路由器，请等待约 1~2 分钟后刷新页面...')));
 					state.polling = false;
+					waitReconnect(modal);
 				});
 			}
 			tick();
@@ -257,9 +306,11 @@ return baseclass.extend({
 
 			btnUpgrade.disabled = true;
 			btnCheck.disabled = true;
+			var modal = showUpgradeModal(_('正在启动后台升级任务... (5%)'));
 			callOtaUpgrade(keep, false).then(function() {
-				pollProgress();
+				pollProgress(modal);
 			}).catch(function(err) {
+				ui.hideModal();
 				btnUpgrade.disabled = false;
 				btnCheck.disabled = false;
 				ui.addNotification(null, E('p', _('启动升级失败：') + String(err)), 'error');

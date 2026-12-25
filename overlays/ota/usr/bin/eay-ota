@@ -58,26 +58,33 @@ apply_mirror() {
 fetch_file() {
 	local url="$1"
 	local out="$2"
-	local timeout="${3:-10}"
-	local fetch_url
+	local timeout="${3:-15}"
+	local connect_to="${4:-6}"
+	local fetch_url candidate
 	fetch_url="$(apply_mirror "${url}")"
 
 	rm -f "${out}"
-	if command -v curl >/dev/null 2>&1; then
-		if curl -fsSL --connect-timeout 4 --max-time "${timeout}" -o "${out}" "${fetch_url}" 2>/dev/null; then
-			return 0
-		fi
-		if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
-			curl -fsSL --connect-timeout 4 --max-time "${timeout}" -o "${out}" "${url}" 2>/dev/null && return 0
-		fi
-	elif command -v uclient-fetch >/dev/null 2>&1; then
-		if uclient-fetch -q -T "${timeout}" -O "${out}" "${fetch_url}" 2>/dev/null; then
-			return 0
-		fi
-		if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
-			uclient-fetch -q -T "${timeout}" -O "${out}" "${url}" 2>/dev/null && return 0
-		fi
+	# 依次尝试：用户配置镜像 -> GitHub 直连 -> 公共镜像兜底（本地仍有 Ed25519 + SHA-256 强校验，绝不怕劫持）
+	local candidates=""
+	if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
+		candidates="${fetch_url} ${url} https://ghproxy.net/${url}"
+	else
+		candidates="${url} https://ghproxy.net/${url}"
 	fi
+
+	for candidate in ${candidates}; do
+		rm -f "${out}"
+		if command -v curl >/dev/null 2>&1; then
+			if curl -fsSL --connect-timeout "${connect_to}" --max-time "${timeout}" -o "${out}" "${candidate}" 2>/dev/null; then
+				[ -s "${out}" ] && return 0
+			fi
+		elif command -v uclient-fetch >/dev/null 2>&1; then
+			if uclient-fetch -q -T "${timeout}" -O "${out}" "${candidate}" 2>/dev/null; then
+				[ -s "${out}" ] && return 0
+			fi
+		fi
+	done
+	rm -f "${out}"
 	return 1
 }
 
@@ -165,15 +172,21 @@ cmd_check() {
 	[ "${1:-}" = "--json" ] && json_mode="1"
 
 	local feed_url="https://github.com/${OTA_REPO}/releases/download/ota-manifests/latest-${TARGET}.json"
-	if ! fetch_file "${feed_url}" "${MANIFEST_FILE}" 10; then
-		if [ "${json_mode}" = "1" ]; then
-			printf '{"ok":false,"error":"无法获取远端更新清单（请检查网络连接或配置国内 GitHub 加速前缀）","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
-				"$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
+	local use_cache="${2:-0}"
+	if ! fetch_file "${feed_url}" "${MANIFEST_FILE}.new" 15 6; then
+		if [ "${use_cache}" = "1" ] && [ -s "${MANIFEST_FILE}" ]; then
+			cp -f "${MANIFEST_FILE}" "${MANIFEST_FILE}.new"
 		else
-			echo "错误: 无法获取远端更新清单: ${feed_url}" >&2
+			if [ "${json_mode}" = "1" ]; then
+				printf '{"ok":false,"error":"无法获取远端更新清单（请检查网络连接或配置国内 GitHub 加速前缀）","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
+					"$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
+			else
+				echo "错误: 无法获取远端更新清单: ${feed_url}" >&2
+			fi
+			return 1
 		fi
-		return 1
 	fi
+	mv -f "${MANIFEST_FILE}.new" "${MANIFEST_FILE}"
 
 	local m_target m_kernel m_ts m_url m_sha m_sig m_notes m_tag m_changelog
 	m_target="$(jsonfilter -i "${MANIFEST_FILE}" -e '@.target' 2>/dev/null || true)"
@@ -269,7 +282,7 @@ do_upgrade() {
 
 	set_progress "checking" 10 "正在拉取最新固件清单并校验 Ed25519 签名..."
 	local check_json
-	check_json="$(cmd_check --json 2>/dev/null)" || {
+	check_json="$(cmd_check --json 1 2>/dev/null)" || {
 		local err
 		err="$(printf '%s' "${check_json}" | jsonfilter -e '@.error' 2>/dev/null || echo '远端清单拉取或 Ed25519 签名校验失败')"
 		set_progress "error" 0 "${err}"
@@ -307,7 +320,7 @@ do_upgrade() {
 	fi
 
 	set_progress "downloading" 35 "Ed25519 验签通过！正在下载固件 (Linux ${m_kernel})..."
-	if ! fetch_file "${m_url}" "${FW_FILE}" 300; then
+	if ! fetch_file "${m_url}" "${FW_FILE}" 300 10; then
 		rm -f "${FW_FILE}"
 		set_progress "error" 0 "固件下载失败，请检查网络或配置国内 GitHub 加速前缀"
 		echo "错误: 固件下载失败" >&2
