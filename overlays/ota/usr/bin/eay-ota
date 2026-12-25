@@ -368,14 +368,12 @@ case "${1:-}" in
 		force="${3:-0}"
 		keep_flag="--keep"
 		[ "${keep}" = "0" ] && keep_flag="--no-keep"
-		force_flag="--keep"
-		[ "${force}" = "1" ] && force_flag="--force"
 		set_progress "checking" 5 "已启动后台升级任务..."
-		# OpenWrt BusyBox 默认不含 nohup，优先用 start-stop-daemon 后台守护启动，彻底脱离 rpcd 进程组与 FD
-		if command -v start-stop-daemon >/dev/null 2>&1; then
-			start-stop-daemon -S -b -x /bin/sh -- -c "exec /usr/bin/eay-ota upgrade '${keep_flag}' '${force_flag}' >/tmp/eay-ota/upgrade.log 2>&1 </dev/null"
+		# 双重 fork 脱离 rpcd 进程树并关闭全部继承 FD（不依赖 nohup，也不受 BusyBox start-stop-daemon -x /bin/sh 误判影响）
+		if [ "${force}" = "1" ]; then
+			( ( trap '' HUP; exec /usr/bin/eay-ota upgrade "${keep_flag}" --force </dev/null >/tmp/eay-ota/upgrade.log 2>&1 ) & ) </dev/null >/dev/null 2>&1
 		else
-			( trap '' HUP; exec /usr/bin/eay-ota upgrade "${keep_flag}" "${force_flag}" >/tmp/eay-ota/upgrade.log 2>&1 </dev/null ) &
+			( ( trap '' HUP; exec /usr/bin/eay-ota upgrade "${keep_flag}" </dev/null >/tmp/eay-ota/upgrade.log 2>&1 ) & ) </dev/null >/dev/null 2>&1
 		fi
 		printf '{"ok":true,"started":true}\n'
 		;;
