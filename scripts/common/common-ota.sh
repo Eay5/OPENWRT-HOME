@@ -104,11 +104,29 @@ _eayFlashDef.render = function() {
 		try {
 			if (typeof eayota !== 'undefined' && eayota && typeof eayota.renderPanel === 'function' && node) {
 				var panel = eayota.renderPanel();
-				var h2 = node.querySelector ? node.querySelector('h2') : null;
-				if (h2 && h2.parentNode)
-					h2.parentNode.insertBefore(panel, h2.nextSibling);
-				else if (node.insertBefore)
-					node.insertBefore(panel, node.firstChild);
+				var targetSec = null;
+				if (node.querySelectorAll) {
+					var headings = node.querySelectorAll('h3');
+					for (var i = 0; i < headings.length; i++) {
+						var txt = (headings[i].textContent || '').trim();
+						if (/刷写|升级|Flash/i.test(txt) && !/备份|Backup/i.test(txt)) {
+							targetSec = headings[i].parentNode;
+							break;
+						}
+					}
+					if (!targetSec) {
+						var actionsTab = node.querySelector('[data-tab="actions"]');
+						var secs = (actionsTab || node).querySelectorAll('.cbi-section');
+						if (secs.length > 0)
+							targetSec = secs[secs.length - 1];
+					}
+				}
+				if (targetSec) {
+					var secNode = targetSec.querySelector('.cbi-section-node');
+					(secNode || targetSec).appendChild(panel);
+				} else if (node.appendChild) {
+					node.appendChild(panel);
+				}
 			}
 		} catch (err) {}
 		return node;
