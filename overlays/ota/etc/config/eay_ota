@@ -2,4 +2,8 @@ config ota 'main'
 	option cloud_url ''
 	option mirror_url ''
 	option kernel_only_prompt '1'
+	option auto_update '0'
+	option auto_update_policy 'system'
+	option auto_update_hour '4'
+	option auto_update_weekday '*'
 

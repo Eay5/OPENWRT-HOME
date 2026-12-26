@@ -37,13 +37,89 @@ TRACKED_PACKAGES = [
 
 TRACKED_PKG_NAMES = {p for p, _ in TRACKED_PACKAGES}
 
-TAG_ZH_MAP = {
-    "auto-kernel": "自动巡检：检测到 Linux 内核升级，已自动编译签名发布",
-    "auto-update": "自动巡检：检测到上游核心组件更新，已自动编译签名发布",
-    "ota-init": "OTA 安全更新体系首版基线固件",
-}
-
 MANIFEST_TAG = "ota-manifests"
+
+
+def detect_openwrt_version(firmware_dir):
+    """检测固件内置 OpenWrt 版本号，优先读取 rootfs 内 /etc/openwrt_release（与路由器运行时一致）。"""
+    # 1. Search openwrt/build_dir/target-*/root-*/etc/openwrt_release
+    search_roots = []
+    if firmware_dir:
+        cur = os.path.abspath(firmware_dir)
+        for _ in range(8):
+            if os.path.basename(cur) == "openwrt":
+                search_roots.append(os.path.join(cur, "build_dir"))
+                break
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                break
+            cur = parent
+    search_roots.append(os.path.join(os.getcwd(), "openwrt", "build_dir"))
+    search_roots.append(os.path.join(os.getcwd(), "build_dir"))
+
+    seen_roots = set()
+    for bdir in search_roots:
+        if not bdir or bdir in seen_roots or not os.path.isdir(bdir):
+            continue
+        seen_roots.add(bdir)
+        try:
+            for tentry in os.listdir(bdir):
+                if not tentry.startswith("target-"):
+                    continue
+                tpath = os.path.join(bdir, tentry)
+                if not os.path.isdir(tpath):
+                    continue
+                for rentry in os.listdir(tpath):
+                    if not rentry.startswith("root-"):
+                        continue
+                    rel_file = os.path.join(tpath, rentry, "etc", "openwrt_release")
+                    if not os.path.isfile(rel_file):
+                        continue
+                    rel, rev = "", ""
+                    for line in open(rel_file, "r", encoding="utf-8", errors="ignore"):
+                        line = line.strip()
+                        if line.startswith("DISTRIB_RELEASE="):
+                            rel = line.split("=", 1)[1].strip().strip("'\"").rstrip("-")
+                        elif line.startswith("DISTRIB_REVISION="):
+                            rev = line.split("=", 1)[1].strip().strip("'\"")
+                    if rel and rel.upper() != "SNAPSHOT":
+                        return rel
+                    if rev:
+                        return rev
+                    if rel:
+                        return rel
+        except Exception:
+            pass
+
+    # 2. Fallback to profiles.json
+    if firmware_dir:
+        prof_path = os.path.join(firmware_dir, "profiles.json")
+        if os.path.isfile(prof_path):
+            try:
+                data = json.loads(open(prof_path, "r", encoding="utf-8", errors="ignore").read())
+                vnum = str(data.get("version_number", "") or "").strip().rstrip("-")
+                vcode = str(data.get("version_code", "") or "").strip()
+                if vnum and vnum.upper() != "SNAPSHOT":
+                    return vnum
+                if vcode:
+                    return vcode
+                if vnum:
+                    return vnum
+            except Exception:
+                pass
+
+        # 3. Fallback to version.buildinfo
+        vinfo_path = os.path.join(firmware_dir, "version.buildinfo")
+        if os.path.isfile(vinfo_path):
+            try:
+                for line in open(vinfo_path, "r", encoding="utf-8", errors="ignore"):
+                    line = line.strip()
+                    if line:
+                        return line
+            except Exception:
+                pass
+
+    return ""
 
 
 def run_cmd(cmd, check=True, capture=True):
@@ -172,58 +248,42 @@ def sign_payload(signing_key_pem, target, kernel, build_ts, sha256_hex):
         return base64.b64encode(sig_bytes).decode("ascii")
 
 
-def build_changelog(prev, kernel, custom_tag, components, repo_commit):
+def build_changelog(prev, kernel, openwrt_ver, components, repo_commit):
+    """仅记录相对上一版实际发生变化的条目，不生成任何基线或未变化占位文案。"""
     lines = []
-    if custom_tag:
-        lines.append(TAG_ZH_MAP.get(custom_tag, f"版本说明：{custom_tag}"))
 
     prev_kernel = (prev or {}).get("kernel", "")
-    if prev_kernel and prev_kernel != kernel:
-        lines.append(f"【内核升级】Linux 内核由 {prev_kernel} 升级至 {kernel}")
-    else:
-        lines.append(f"【内核版本】当前搭载 Linux {kernel} 内核")
+    if prev_kernel and kernel and prev_kernel != kernel:
+        lines.append(f"Linux 内核：{prev_kernel} → {kernel}")
+
+    prev_openwrt = (prev or {}).get("openwrt_version", "")
+    if prev_openwrt and openwrt_ver and prev_openwrt != openwrt_ver:
+        lines.append(f"OpenWrt 版本：{prev_openwrt} → {openwrt_ver}")
 
     prev_comps = (prev or {}).get("components", {}) or {}
-    comp_updates = []
     for pkg, zh_name in TRACKED_PACKAGES:
         new_v = components.get(pkg)
         old_v = prev_comps.get(pkg)
         if new_v and old_v and new_v != old_v:
-            comp_updates.append(f"【组件升级】{zh_name}：{old_v} → {new_v}")
-    lines.extend(comp_updates)
+            lines.append(f"{zh_name}：{old_v} → {new_v}")
 
-    # 若为首次生成清单（或无组件差异），附带当前核心组件中文版本一览
-    if not prev or not comp_updates:
-        summary_parts = []
-        for pkg, zh_name in TRACKED_PACKAGES[:7]:
-            v = components.get(pkg)
-            if v:
-                summary_parts.append(f"{zh_name} {v}")
-        if summary_parts:
-            lines.append("【核心组件】" + " ｜ ".join(summary_parts))
-
-    # 本仓库中文提交记录（对比上次发布时的 commit）
+    # 本仓库中文提交记录（仅对比上次发布时的 commit 有新提交时才追加）
     prev_commit = (prev or {}).get("repo_commit", "")
-    try:
-        if prev_commit:
+    if prev_commit and repo_commit and prev_commit != repo_commit:
+        try:
             r = run_cmd(
-                ["git", "log", f"{prev_commit}..HEAD", "--no-merges", "--pretty=format:%s", "-n", "10"],
+                ["git", "log", f"{prev_commit}..HEAD", "--no-merges", "--pretty=format:%s", "-n", "8"],
                 check=False,
             )
-        else:
-            r = run_cmd(
-                ["git", "log", "--no-merges", "--pretty=format:%s", "-n", "5"],
-                check=False,
-            )
-        if r.returncode == 0 and r.stdout.strip():
-            for subj in r.stdout.strip().splitlines():
-                subj = subj.strip()
-                if subj:
-                    entry = f"【固件优化】{subj}"
-                    if entry not in lines:
-                        lines.append(entry)
-    except Exception:
-        pass
+            if r.returncode == 0 and r.stdout.strip():
+                for subj in r.stdout.strip().splitlines():
+                    subj = subj.strip()
+                    if subj:
+                        entry = f"固件优化：{subj}"
+                        if entry not in lines:
+                            lines.append(entry)
+        except Exception:
+            pass
 
     return lines
 
@@ -385,6 +445,8 @@ def main():
 
     ensure_ota_release(repo)
     components = parse_build_manifest(firmware_dir)
+    openwrt_ver = detect_openwrt_version(firmware_dir)
+    print(f"Detected OpenWrt version: {openwrt_ver or '(unknown)'}")
 
     variants = []
     for fname in sorted(os.listdir(firmware_dir)):
@@ -397,6 +459,7 @@ def main():
         print(f"WARNING: No squashfs-combined*.img.gz found in {firmware_dir}, skipping OTA manifest publish.")
         return
 
+    changelog = []
     with tempfile.TemporaryDirectory() as td:
         for boot_mode, fname in variants:
             target = f"{profile}-{boot_mode}"
@@ -405,7 +468,7 @@ def main():
             sha = sha256_file(fpath)
             sig = sign_payload(signing_key, target, kernel, build_ts, sha)
             prev = fetch_prev_manifest(repo, target)
-            changelog = build_changelog(prev, kernel, custom_tag, components, repo_commit)
+            changelog = build_changelog(prev, kernel, openwrt_ver, components, repo_commit)
 
             cloud_url = ""
             if s3_enabled:
@@ -428,6 +491,7 @@ def main():
                 "profile": profile,
                 "boot_mode": boot_mode,
                 "kernel": kernel,
+                "openwrt_version": openwrt_ver,
                 "build_ts": build_ts,
                 "repo_commit": repo_commit,
                 "custom_tag": custom_tag,
@@ -484,8 +548,8 @@ def main():
         r = run_cmd(["gh", "release", "view", release_tag, "--repo", repo, "--json", "body"], check=False)
         if r.returncode == 0 and r.stdout.strip():
             body = json.loads(r.stdout).get("body", "") or ""
-            if "## 📝 本次更新日志" not in body and variants:
-                # 复用最后一个变体生成的中文更新日志
+            if "## 📝 本次更新日志" not in body and variants and changelog:
+                # 仅在确实有变更条目时才追加中文更新日志
                 cl_md = "## 📝 本次更新日志\n" + "\n".join(f"- {item}" for item in changelog) + "\n\n"
                 new_body = cl_md + body
                 with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".md") as nf:
