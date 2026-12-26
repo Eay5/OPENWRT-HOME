@@ -603,6 +603,9 @@ return baseclass.extend({
 			var verLabel = 'Linux ' + res.remote_kernel + (res.remote_openwrt_ver ? ' · OpenWrt ' + res.remote_openwrt_ver : '');
 			var msg = '确认在线更新至 ' + verLabel + '？\n' +
 				(keep ? '将保留当前所有配置，升级完成后路由器会自动重启。' : '注意：已取消保留配置，升级后将恢复出厂默认配置！');
+			if (state.info && state.info.root_fstype === 'ext4') {
+				msg += '\n提示：检测到当前为 ext4 根分区，将跨格式升级为 squashfs，建议先点击页面上方的「生成备份」留底。';
+			}
 			if (!window.confirm(msg))
 				return;
 

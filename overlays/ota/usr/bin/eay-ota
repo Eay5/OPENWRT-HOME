@@ -9,8 +9,11 @@ WORK_DIR="/tmp/eay-ota"
 PROGRESS_FILE="${WORK_DIR}/progress.json"
 PID_FILE="${WORK_DIR}/upgrade.pid"
 AUTO_STATUS_FILE="/etc/ota/auto_status.txt"
+AUTO_FAILED_FILE="/etc/ota/auto_failed_ts"
 MANIFEST_FILE="${WORK_DIR}/manifest.json"
 FW_FILE="${WORK_DIR}/firmware.img.gz"
+LAST_FETCH_ERR=""
+ROOT_FSTYPE="$(awk '$2 == "/" {print $3; exit}' /proc/mounts 2>/dev/null || true)"
 
 mkdir -p "${WORK_DIR}"
 
@@ -81,6 +84,11 @@ write_auto_status() {
 	mkdir -p /etc/ota
 	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M')" "$1" > "${AUTO_STATUS_FILE}.tmp"
 	mv -f "${AUTO_STATUS_FILE}.tmp" "${AUTO_STATUS_FILE}"
+	if [ -f /etc/sysupgrade.conf ]; then
+		grep -qxF '/etc/ota/auto_status.txt' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/ota/auto_status.txt' >> /etc/sysupgrade.conf
+	else
+		echo '/etc/ota/auto_status.txt' > /etc/sysupgrade.conf
+	fi
 }
 
 sync_cron() {
@@ -127,8 +135,9 @@ fetch_file() {
 	local timeout="${3:-15}"
 	local connect_to="${4:-6}"
 	local cloud_override="${5:-}"
-	local fetch_url candidate
+	local fetch_url candidate curl_err curl_rc
 	fetch_url="$(apply_mirror "${url}")"
+	LAST_FETCH_ERR=""
 
 	rm -f "${out}"
 	# 依次尝试：私有对象存储/S3域名 -> 用户配置镜像 -> GitHub 直连 -> 公共镜像兜底（本地仍有 Ed25519 + SHA-256 强校验）
@@ -137,20 +146,35 @@ fetch_file() {
 		candidates="${cloud_override}"
 	fi
 	if [ -n "${MIRROR_URL}" ] && [ "${fetch_url}" != "${url}" ]; then
-		candidates="${candidates} ${fetch_url} ${url} https://ghproxy.net/${url}"
+		candidates="${candidates} ${fetch_url} ${url} https://gh-proxy.com/${url} https://ghproxy.net/${url}"
 	else
-		candidates="${candidates} ${url} https://ghproxy.net/${url}"
+		candidates="${candidates} ${url} https://gh-proxy.com/${url} https://ghproxy.net/${url}"
 	fi
 
 	for candidate in ${candidates}; do
 		rm -f "${out}"
 		if command -v curl >/dev/null 2>&1; then
-			if curl -fsSL --connect-timeout "${connect_to}" --max-time "${timeout}" -o "${out}" "${candidate}" 2>/dev/null; then
-				[ -s "${out}" ] && return 0
+			curl_rc=0
+			curl_err="$(curl -fsSL --connect-timeout "${connect_to}" --max-time "${timeout}" -o "${out}" "${candidate}" 2>&1)" || curl_rc=$?
+			if [ "${curl_rc}" -eq 0 ] && [ -s "${out}" ]; then
+				LAST_FETCH_ERR=""
+				return 0
+			fi
+			if [ "${curl_rc}" -eq 6 ] || printf '%s' "${curl_err}" | grep -qiE 'name lookup|could not resolve'; then
+				LAST_FETCH_ERR="dns"
+			elif [ "${curl_rc}" -eq 22 ] && [ "${LAST_FETCH_ERR}" != "dns" ]; then
+				LAST_FETCH_ERR="http"
+			elif [ "${curl_rc}" -eq 7 ] && [ "${LAST_FETCH_ERR}" != "dns" ]; then
+				LAST_FETCH_ERR="connect"
+			elif [ "${curl_rc}" -eq 28 ] && [ "${LAST_FETCH_ERR}" != "dns" ]; then
+				LAST_FETCH_ERR="timeout"
 			fi
 		elif command -v uclient-fetch >/dev/null 2>&1; then
 			if uclient-fetch -q -T "${timeout}" -O "${out}" "${candidate}" 2>/dev/null; then
-				[ -s "${out}" ] && return 0
+				if [ -s "${out}" ]; then
+					LAST_FETCH_ERR=""
+					return 0
+				fi
 			fi
 		fi
 	done
@@ -194,7 +218,8 @@ download_firmware() {
 		[ "${mirrored}" != "${gh_url}" ] && add_cand "加速镜像" "${mirrored}"
 	fi
 	add_cand "GitHub直连" "${gh_url}"
-	add_cand "公共镜像" "https://ghproxy.net/${gh_url}"
+	add_cand "公共镜像1" "https://gh-proxy.com/${gh_url}"
+	add_cand "公共镜像2" "https://ghproxy.net/${gh_url}"
 
 	local total_mb=""
 	if [ "${expected_size:-0}" -gt 0 ] 2>/dev/null; then
@@ -214,7 +239,7 @@ download_firmware() {
 		rm -f "${out}"
 
 		if ! command -v curl >/dev/null 2>&1; then
-			set_progress "downloading" 30 "Ed25519 验签通过！正在从${src_label}下载 (Linux ${kernel_ver})..."
+			set_progress "downloading" 30 "正在从${src_label}下载 (Linux ${kernel_ver})..."
 			if uclient-fetch -q -T 300 -O "${out}" "${url}" 2>/dev/null && [ -s "${out}" ]; then
 				if [ -n "${expected_sha}" ]; then
 					set_progress "checksum" 70 "下载完成，正在核对 SHA-256 完整性..."
@@ -253,10 +278,10 @@ download_firmware() {
 				cur_mb="$(awk -v b="${cur_bytes}" 'BEGIN { printf "%.1f", b / 1048576 }')"
 				if [ -n "${total_mb}" ]; then
 					pct="$(awk -v c="${cur_bytes}" -v t="${expected_size}" 'BEGIN { p = 15 + int((c / t) * 53); if (p < 15) p = 15; if (p > 68) p = 68; print p }')"
-					prog_msg="Ed25519 验签通过！正在从${src_label}下载 (Linux ${kernel_ver})：${cur_mb} MB / ${total_mb} MB"
+					prog_msg="正在从${src_label}下载 (Linux ${kernel_ver})：${cur_mb} MB / ${total_mb} MB"
 				else
 					pct=35
-					prog_msg="Ed25519 验签通过！正在从${src_label}下载 (Linux ${kernel_ver})：已下载 ${cur_mb} MB"
+					prog_msg="正在从${src_label}下载 (Linux ${kernel_ver})：已下载 ${cur_mb} MB"
 				fi
 				set_progress "downloading" "${pct}" "${prog_msg}"
 				sleep 1
@@ -374,7 +399,7 @@ cmd_info() {
 	[ -s "${PUBKEY_FILE}" ] && has_pubkey="true"
 	local last_auto=""
 	[ -s "${AUTO_STATUS_FILE}" ] && last_auto="$(head -n 1 "${AUTO_STATUS_FILE}" 2>/dev/null || true)"
-	printf '{"ok":true,"repo":"%s","profile":"%s","target":"%s","boot_mode":"%s","firmware_name":"%s","local_kernel":"%s","local_openwrt_ver":"%s","local_build_ts":"%s","has_pubkey":%s,"cloud_url":"%s","default_cloud_url":"%s","mirror_url":"%s","kernel_only_prompt":%s,"auto_update":%s,"auto_update_policy":"%s","auto_update_hour":"%s","auto_update_weekday":"%s","last_auto_log":"%s"}\n' \
+	printf '{"ok":true,"repo":"%s","profile":"%s","target":"%s","boot_mode":"%s","firmware_name":"%s","local_kernel":"%s","local_openwrt_ver":"%s","root_fstype":"%s","local_build_ts":"%s","has_pubkey":%s,"cloud_url":"%s","default_cloud_url":"%s","mirror_url":"%s","kernel_only_prompt":%s,"auto_update":%s,"auto_update_policy":"%s","auto_update_hour":"%s","auto_update_weekday":"%s","last_auto_log":"%s"}\n' \
 		"$(json_escape "${OTA_REPO}")" \
 		"$(json_escape "${OTA_PROFILE}")" \
 		"$(json_escape "${TARGET}")" \
@@ -382,6 +407,7 @@ cmd_info() {
 		"$(json_escape "${OTA_FIRMWARE_NAME}")" \
 		"$(json_escape "${LOCAL_KERNEL}")" \
 		"$(json_escape "${LOCAL_OPENWRT_VER}")" \
+		"$(json_escape "${ROOT_FSTYPE}")" \
 		"$(json_escape "${OTA_BUILD_TS}")" \
 		"${has_pubkey}" \
 		"$(json_escape "${CLOUD_URL}")" \
@@ -407,11 +433,19 @@ cmd_check() {
 		if [ "${use_cache}" = "1" ] && [ -s "${MANIFEST_FILE}" ]; then
 			cp -f "${MANIFEST_FILE}" "${MANIFEST_FILE}.new"
 		else
+			local fetch_err_msg
+			case "${LAST_FETCH_ERR}" in
+				dns)     fetch_err_msg="域名解析失败或超时，请检查本机 DNS、AdGuardHome 或 HomeProxy 状态" ;;
+				connect) fetch_err_msg="无法连接私有云源与加速线路，请检查外网连接或对象存储端口" ;;
+				timeout) fetch_err_msg="连接私有云源与 GitHub 超时，请检查网络或配置国内加速镜像" ;;
+				http)    fetch_err_msg="远端暂未找到对应机型的更新清单 (HTTP 404/403)，请确认对应固件已完成编译发布" ;;
+				*)       fetch_err_msg="无法获取远端更新清单（请检查网络连接或配置对象存储/国内加速前缀）" ;;
+			esac
 			if [ "${json_mode}" = "1" ]; then
-				printf '{"ok":false,"error":"无法获取远端更新清单（请检查网络连接或配置对象存储/国内加速前缀）","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
-					"$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
+				printf '{"ok":false,"error":"%s","feed_url":"%s","target":"%s","local_kernel":"%s","local_build_ts":"%s"}\n' \
+					"$(json_escape "${fetch_err_msg}")" "$(json_escape "${feed_url}")" "$(json_escape "${TARGET}")" "$(json_escape "${LOCAL_KERNEL}")" "$(json_escape "${OTA_BUILD_TS}")"
 			else
-				echo "错误: 无法获取远端更新清单: ${feed_url}" >&2
+				echo "错误: ${fetch_err_msg}: ${feed_url}" >&2
 			fi
 			return 1
 		fi
@@ -588,16 +622,17 @@ do_upgrade() {
 		return 0
 	fi
 
-	# 检查 /tmp 剩余内存空间（至少 200MB）
-	local free_mb
+	# 动态检查 /tmp 剩余内存空间（按固件体积 1.5 倍 + 80MB 预留，至少 200MB）
+	local free_mb need_mb
+	need_mb="$(awk -v b="${m_size:-0}" 'BEGIN { m = int((b * 1.5) / 1048576) + 80; if (m < 200) m = 200; print m }')"
 	free_mb="$(df -m /tmp 2>/dev/null | awk 'NR==2 {print $4}')"
-	if [ -n "${free_mb}" ] && [ "${free_mb}" -lt 200 ] 2>/dev/null; then
-		set_progress "error" 0 "/tmp 可用内存不足 (${free_mb}MB < 200MB)，已中止下载"
-		echo "错误: /tmp 可用空间不足 (${free_mb}MB)" >&2
+	if [ -n "${free_mb}" ] && [ "${free_mb}" -lt "${need_mb}" ] 2>/dev/null; then
+		set_progress "error" 0 "/tmp 可用内存不足 (${free_mb}MB < ${need_mb}MB)，已中止下载"
+		echo "错误: /tmp 可用空间不足 (${free_mb}MB < ${need_mb}MB)" >&2
 		return 1
 	fi
 
-	set_progress "downloading" 15 "Ed25519 验签通过！正在准备下载固件 (Linux ${m_kernel})..."
+	set_progress "downloading" 15 "正在准备下载固件 (Linux ${m_kernel})..."
 	if ! download_firmware "${m_url}" "${m_cloud_url}" "${m_size}" "${m_kernel}" "${FW_FILE}" "${m_sha}"; then
 		rm -f "${FW_FILE}"
 		set_progress "error" 0 "全部下载线路均失败，请检查网络或私有对象存储/加速镜像配置"
@@ -615,14 +650,27 @@ do_upgrade() {
 		return 1
 	fi
 
-	set_progress "testing" 85 "SHA-256 校验通过，正在执行 sysupgrade -T 镜像预检..."
-	if ! sysupgrade -T "${FW_FILE}" >/dev/null 2>&1; then
+	set_progress "testing" 85 "SHA-256 校验通过，正在校验压缩包并执行 sysupgrade -T 预检..."
+	if command -v gzip >/dev/null 2>&1; then
+		if ! gzip -t "${FW_FILE}" >/dev/null 2>&1; then
+			rm -f "${FW_FILE}"
+			set_progress "error" 0 "固件压缩包完整性校验失败，已删除临时文件"
+			echo "错误: gzip -t 校验失败" >&2
+			return 1
+		fi
+	fi
+	local sy_test_out sy_test_rc=0 sy_reason
+	sy_test_out="$(sysupgrade -T "${FW_FILE}" 2>&1)" || sy_test_rc=$?
+	if [ "${sy_test_rc}" -ne 0 ]; then
 		rm -f "${FW_FILE}"
-		set_progress "error" 0 "sysupgrade -T 镜像结构校验未通过，已中止刷机"
-		echo "错误: sysupgrade -T 预检失败" >&2
+		sy_reason="$(printf '%s\n' "${sy_test_out}" | awk 'NF {line=$0} END {print line}')"
+		[ -n "${sy_reason}" ] || sy_reason="镜像结构校验未通过"
+		set_progress "error" 0 "sysupgrade -T 镜像预检未通过：${sy_reason}"
+		echo "错误: sysupgrade -T 预检失败: ${sy_test_out}" >&2
 		return 1
 	fi
 
+	rm -f "${AUTO_FAILED_FILE}"
 	set_progress "flashing" 100 "全部安全校验通过！正在刷写固件并重启路由器..."
 	sleep 2
 	local sy_rc=0
@@ -647,12 +695,20 @@ cmd_auto_upgrade() {
 		echo "已有升级任务正在运行，跳过本次定时检查。"
 		return 0
 	fi
+	# 开机保护期：启动不足 5 分钟时不执行自动刷机
+	local up_sec
+	up_sec="$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo '999')"
+	if [ -n "${up_sec}" ] && [ "${up_sec}" -lt 300 ] 2>/dev/null; then
+		write_auto_status "跳过：系统启动不足 5 分钟"
+		return 0
+	fi
 	local check_json check_rc=0
 	check_json="$(cmd_check --json 0 2>/dev/null)" || check_rc=$?
-	local ok_val sig_ok k_up o_up b_up m_kernel
+	local ok_val err_val sig_ok k_up o_up b_up m_kernel m_ts
 	ok_val="$(printf '%s' "${check_json}" | jsonfilter -e '@.ok' 2>/dev/null || echo 'false')"
 	if [ "${ok_val}" != "true" ]; then
-		write_auto_status "自动检查失败：无法获取远端清单"
+		err_val="$(printf '%s' "${check_json}" | jsonfilter -e '@.error' 2>/dev/null || echo '无法获取远端清单')"
+		write_auto_status "自动检查失败：${err_val}"
 		return 1
 	fi
 	sig_ok="$(printf '%s' "${check_json}" | jsonfilter -e '@.sig_ok' 2>/dev/null || echo 'false')"
@@ -664,6 +720,7 @@ cmd_auto_upgrade() {
 	o_up="$(printf '%s' "${check_json}" | jsonfilter -e '@.openwrt_upgrade' 2>/dev/null || echo 'false')"
 	b_up="$(printf '%s' "${check_json}" | jsonfilter -e '@.build_upgrade' 2>/dev/null || echo 'false')"
 	m_kernel="$(printf '%s' "${check_json}" | jsonfilter -e '@.remote_kernel' 2>/dev/null || true)"
+	m_ts="$(printf '%s' "${check_json}" | jsonfilter -e '@.remote_build_ts' 2>/dev/null || true)"
 
 	local should_upgrade="0"
 	if [ "${AUTO_POLICY}" = "all" ]; then
@@ -681,8 +738,25 @@ cmd_auto_upgrade() {
 		return 0
 	fi
 
+	# 同版本失败熔断：避免每天重复下载重试同一失败构建
+	if [ -n "${m_ts}" ] && [ -s "${AUTO_FAILED_FILE}" ]; then
+		local failed_ts
+		failed_ts="$(head -n 1 "${AUTO_FAILED_FILE}" 2>/dev/null | tr -d ' \r\n')"
+		if [ "${failed_ts}" = "${m_ts}" ]; then
+			write_auto_status "跳过：构建 ${m_ts} 上次自动升级失败，已暂停重试"
+			return 0
+		fi
+	fi
+
 	write_auto_status "检测到新版本（Linux ${m_kernel:-未知}），开始自动升级..."
-	do_upgrade 1 0
+	if ! do_upgrade 1 0; then
+		if [ -n "${m_ts}" ]; then
+			mkdir -p /etc/ota
+			printf '%s\n' "${m_ts}" > "${AUTO_FAILED_FILE}"
+		fi
+		write_auto_status "自动升级失败（构建 ${m_ts:-未知}），已暂停该版本自动重试"
+		return 1
+	fi
 }
 
 case "${1:-}" in

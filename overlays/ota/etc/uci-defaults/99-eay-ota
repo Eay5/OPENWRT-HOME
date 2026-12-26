@@ -1,6 +1,11 @@
 #!/bin/sh
-# 确保 eay-ota 与 rpcd 后端可执行权限，并同步保留下来的定时自动更新任务
+# 确保 eay-ota 与 rpcd 后端可执行权限，持久化自动更新记录并同步定时任务
 chmod +x /usr/bin/eay-ota /usr/libexec/rpcd/eay-ota 2>/dev/null || true
+if [ -f /etc/sysupgrade.conf ]; then
+	grep -qxF '/etc/ota/auto_status.txt' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/ota/auto_status.txt' >> /etc/sysupgrade.conf
+else
+	echo '/etc/ota/auto_status.txt' > /etc/sysupgrade.conf
+fi
 /usr/bin/eay-ota sync-cron 2>/dev/null || true
 exit 0
 

@@ -63,6 +63,8 @@ TARGET_WORKFLOW_KEYWORDS = {
 ITEM_LABELS = {
     "kernel_618":   "ImmortalWrt Linux 6.18 内核",
     "kernel_73":    "LEDE Linux 7.3 内核",
+    "openwrt_618":  "ImmortalWrt 系统版本",
+    "openwrt_73":   "LEDE OpenWrt 系统版本",
     "sing_box":     "Sing-box 代理核心",
     "adguardhome":  "AdGuardHome 广告过滤与 DNS",
     "homeproxy":    "HomeProxy 代理管理界面",
@@ -84,6 +86,8 @@ ITEM_LABELS = {
 IMPACT_MAP = {
     "kernel_618":   ["core_618", "proxy_618", "lucky_618", "honk_618"],
     "kernel_73":    ["core_73", "proxy_73", "lucky_73", "honk_73"],
+    "openwrt_618":  ["core_618", "proxy_618", "lucky_618", "honk_618"],
+    "openwrt_73":   ["core_73", "proxy_73", "lucky_73", "honk_73"],
     "sing_box":     ["core_618", "proxy_618", "core_73", "proxy_73"],
     "adguardhome":  ["core_618", "proxy_618", "core_73", "proxy_73"],
     "homeproxy":    ["core_618", "proxy_618", "core_73", "proxy_73"],
@@ -148,6 +152,14 @@ def parse_kernel_ver(urls, series):
     return ""
 
 
+def parse_openwrt_ver(url):
+    text = fetch_raw(url)
+    if not text:
+        return ""
+    m = re.search(r"^VERSION_NUMBER:=\$\(if \$\(VERSION_NUMBER\),\$\(VERSION_NUMBER\),([^)]+)\)", text, re.MULTILINE)
+    return m.group(1).strip().rstrip("-") if m else ""
+
+
 def git_ls_head(repo_url, ref="HEAD"):
     try:
         r = subprocess.run(
@@ -203,6 +215,8 @@ def collect_current_state():
             "https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/kernel-7.3",
             "https://raw.githubusercontent.com/coolsnowwolf/lede/master/target/linux/generic/kernel-7.3",
         ], "7.3"),
+        "openwrt_618": lambda: parse_openwrt_ver("https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/version.mk"),
+        "openwrt_73":  lambda: parse_openwrt_ver("https://raw.githubusercontent.com/coolsnowwolf/lede/master/include/version.mk"),
         "sing_box":    lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/sing-box/Makefile"),
         "adguardhome": lambda: parse_makefile_ver("https://raw.githubusercontent.com/immortalwrt/packages/master/net/adguardhome/Makefile"),
         "homeproxy":   lambda: git_ls_head("https://github.com/immortalwrt/homeproxy.git", "refs/heads/master"),
@@ -291,6 +305,8 @@ def is_valid_value(key, val):
         return bool(re.match(r"^6\.18(\.[0-9]+)?$", val))
     if key == "kernel_73":
         return bool(re.match(r"^7\.3(\.[0-9]+)?$", val))
+    if key in ("openwrt_618", "openwrt_73"):
+        return val == "SNAPSHOT" or bool(re.match(r"^[0-9]+\.[0-9]+(\.[0-9]+)?$", val))
     if key in ("homeproxy", "honk", "argon"):
         return bool(re.match(r"^[0-9a-f]{7,40}$", val))
     return True
@@ -375,7 +391,7 @@ def main():
                 changed_keys.append(k)
                 for t in IMPACT_MAP.get(k, []):
                     candidate_reasons[t].append(desc)
-                    if k in ("kernel_618", "kernel_73"):
+                    if k in ("kernel_618", "kernel_73", "openwrt_618", "openwrt_73"):
                         kernel_changed_targets.add(t)
         if force_all:
             for t in ALL_TARGETS:
