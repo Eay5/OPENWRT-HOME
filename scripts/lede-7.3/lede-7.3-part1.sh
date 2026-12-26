@@ -125,6 +125,9 @@ if os.path.isfile(gen_client):
     if "protocol: 'quic'" not in content and sniff_anchor in content:
         content = content.replace(sniff_anchor, quic_inject, 1)
 
+    # 替换国内易超时的 fastly.jsdelivr.net 为 gcore.jsdelivr.net，避免重启后 sing-box 初始化规则集超时崩溃并锁死本机 DNS
+    content = content.replace("https://fastly.jsdelivr.net/gh/", "https://gcore.jsdelivr.net/gh/")
+
     with open(gen_client, "w", encoding="utf-8") as f:
         f.write(content)
     print("Patched HomeProxy generate_client.uc (DoH Anycast + sing-box 1.14+ DNS compat + QUIC reject).")
