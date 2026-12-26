@@ -73,11 +73,21 @@ idx=0
 while uci -q get "network.@device[$idx]" >/dev/null 2>&1; do
 	if [ "$(uci -q get "network.@device[$idx].name")" = "br-lan" ]; then
 		if [ "${eth_count:-0}" -gt 1 ]; then
+			# 收集已被其他非 lan 接口（如 wan / iptv 等）独占的物理网口，避免升级首启将其错误拉回 br-lan
+			reserved_nics=" eth0 "
+			for if_dev in $(uci show network 2>/dev/null | sed -nE "s/^network\.([^.]+)\.(device|ifname)='?(eth[0-9]+)'?$/\1:\3/p"); do
+				if_sec="${if_dev%%:*}"
+				if_nic="${if_dev#*:}"
+				[ "$if_sec" = "lan" ] && continue
+				reserved_nics="${reserved_nics}${if_nic} "
+			done
 			uci -q del "network.@device[$idx].ports" 2>/dev/null || true
 			for p_path in /sys/class/net/eth*; do
 				[ -e "$p_path" ] || continue
 				p_name="${p_path##*/}"
-				[ "$p_name" = "eth0" ] && continue
+				case "$reserved_nics" in
+					*" ${p_name} "*) continue ;;
+				esac
 				uci -q add_list "network.@device[$idx].ports=$p_name"
 			done
 		fi
