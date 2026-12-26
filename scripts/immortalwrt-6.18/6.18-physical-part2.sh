@@ -24,7 +24,7 @@ install_physical_overlay_files() {
     cp -a "${source_dir}/." "${target_dir}/"
     # 移除静态 network 模板，交由 board.d/99-default_network 首启按实际物理网口数自动划分 (eth0=WAN, 其余=br-lan)
     rm -f "${target_dir}/etc/config/network" 2>/dev/null || true
-    chmod +x "${target_dir}/etc/uci-defaults/99z-physical-pcdn-stack" "${target_dir}/etc/init.d/performance-mode" "${target_dir}/etc/board.d/99-default_network" "${target_dir}/etc/hotplug.d/iface/99-physical-nic-tuning" "${target_dir}/usr/libexec/rpcd/physical-sensors" "${target_dir}/usr/libexec/smartdns-dnsmasq-fallback.sh" "${target_dir}/usr/libexec/cake-traffic-logger.sh" 2>/dev/null || true
+    chmod +x "${target_dir}/etc/uci-defaults/99z-physical-pcdn-stack" "${target_dir}/etc/init.d/performance-mode" "${target_dir}/etc/board.d/99-default_network" "${target_dir}/etc/hotplug.d/iface/95-iptv-udpxy" "${target_dir}/etc/hotplug.d/iface/99-physical-nic-tuning" "${target_dir}/usr/libexec/rpcd/physical-sensors" "${target_dir}/usr/libexec/smartdns-dnsmasq-fallback.sh" "${target_dir}/usr/libexec/cake-traffic-logger.sh" 2>/dev/null || true
 }
 
 config_is_enabled() {

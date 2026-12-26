@@ -1,0 +1,48 @@
+#!/bin/sh
+# EAY-core IPTV 热插拔自动续保钩子（仅当用户已配置 network.iptv 且该接口 ifup 时触发）
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "iptv" ] || exit 0
+
+phys_dev="$(uci -q get network.iptv.device 2>/dev/null || true)"
+l3_dev="${DEVICE:-}"
+if [ -z "$l3_dev" ]; then
+	if ip link show pppoe-iptv >/dev/null 2>&1; then
+		l3_dev="pppoe-iptv"
+	else
+		l3_dev="$phys_dev"
+	fi
+fi
+[ -n "$l3_dev" ] || exit 0
+
+# 仅在 EEE 处于 enabled 状态时关闭，避免对 Intel igc 网卡重复重置引发 Link Down/Up 循环
+case "$phys_dev" in
+	eth*)
+		if ethtool --show-eee "$phys_dev" 2>/dev/null | grep -qi 'EEE status: enabled'; then
+			ethtool --set-eee "$phys_dev" eee off >/dev/null 2>&1 || true
+		fi
+		;;
+esac
+
+echo 2 > /proc/sys/net/ipv4/conf/all/force_igmp_version 2>/dev/null || true
+echo 2 > "/proc/sys/net/ipv4/conf/${l3_dev}/force_igmp_version" 2>/dev/null || true
+echo 0 > /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null || true
+echo 0 > "/proc/sys/net/ipv4/conf/${l3_dev}/rp_filter" 2>/dev/null || true
+
+ip route replace 224.0.0.0/4 dev "$l3_dev" 2>/dev/null || true
+ip route replace 121.60.0.0/16 dev "$l3_dev" 2>/dev/null || true
+if [ -f /etc/iptv-routes.conf ]; then
+	while read -r cidr; do
+		case "$cidr" in
+			''|'#'*) continue ;;
+			*) ip route replace "$cidr" dev "$l3_dev" 2>/dev/null || true ;;
+		esac
+	done < /etc/iptv-routes.conf
+fi
+
+if [ "$(uci -q get udpxy.@udpxy[0].disabled 2>/dev/null)" = "0" ] && [ -x /etc/init.d/udpxy ]; then
+	/etc/init.d/udpxy restart >/dev/null 2>&1 || true
+fi
+if [ "$(uci -q get igmpproxy.@phyint[0].network 2>/dev/null)" = "iptv" ] && [ -x /etc/init.d/igmpproxy ]; then
+	/etc/init.d/igmpproxy restart >/dev/null 2>&1 || true
+fi
+exit 0

@@ -92,7 +92,11 @@ while uci -q get "network.@device[$idx]" >/dev/null 2>&1; do
 			done
 		fi
 		uci -q set "network.@device[$idx].stp=0"
-		uci -q set "network.@device[$idx].igmp_snooping=0"
+		if uci -q get network.iptv >/dev/null 2>&1; then
+			uci -q set "network.@device[$idx].igmp_snooping=1"
+		else
+			uci -q set "network.@device[$idx].igmp_snooping=0"
+		fi
 	fi
 	idx=$((idx + 1))
 done
@@ -308,8 +312,20 @@ if uci -q get irqbalance.irqbalance >/dev/null 2>&1; then
 fi
 [ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd enable >/dev/null 2>&1 || true
 
-# 默认关闭未接 IPTV 时的 igmpproxy 自启，避免局域网 UPnP/SSDP 组播触发 MRT_DEL_MFC 日志刷屏
-if [ -x /etc/init.d/igmpproxy ]; then
+# 仅在未配置 IPTV 时关闭 igmpproxy 自启；若已配置 network.iptv 则自动保持 igmpproxy / udpxy 与本地频道表持久化
+if uci -q get network.iptv >/dev/null 2>&1; then
+	if [ -x /etc/init.d/igmpproxy ] && [ "$(uci -q get igmpproxy.@phyint[0].network 2>/dev/null)" = "iptv" ]; then
+		/etc/init.d/igmpproxy enable >/dev/null 2>&1 || true
+	fi
+	if [ -x /etc/init.d/udpxy ] && [ "$(uci -q get udpxy.@udpxy[0].disabled 2>/dev/null)" = "0" ]; then
+		/etc/init.d/udpxy enable >/dev/null 2>&1 || true
+	fi
+	for _iptv_f in /www/iptv.m3u /www/iptv.txt /etc/iptv-routes.conf; do
+		if [ -f "$_iptv_f" ]; then
+			grep -qxF "$_iptv_f" /etc/sysupgrade.conf 2>/dev/null || echo "$_iptv_f" >> /etc/sysupgrade.conf
+		fi
+	done
+elif [ -x /etc/init.d/igmpproxy ]; then
 	/etc/init.d/igmpproxy disable >/dev/null 2>&1 || true
 	/etc/init.d/igmpproxy stop >/dev/null 2>&1 || true
 fi
