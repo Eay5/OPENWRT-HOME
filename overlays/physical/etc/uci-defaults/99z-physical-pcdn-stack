@@ -320,7 +320,7 @@ if uci -q get network.iptv >/dev/null 2>&1; then
 	if [ -x /etc/init.d/udpxy ] && [ "$(uci -q get udpxy.@udpxy[0].disabled 2>/dev/null)" = "0" ]; then
 		/etc/init.d/udpxy enable >/dev/null 2>&1 || true
 	fi
-	for _iptv_f in /www/iptv.m3u /www/iptv.txt /etc/iptv-routes.conf; do
+	for _iptv_f in /www/iptv.m3u /www/iptv.txt /etc/iptv-routes.conf /etc/iptv-stb-ip.conf; do
 		if [ -f "$_iptv_f" ]; then
 			grep -qxF "$_iptv_f" /etc/sysupgrade.conf 2>/dev/null || echo "$_iptv_f" >> /etc/sysupgrade.conf
 		fi

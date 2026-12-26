@@ -30,6 +30,7 @@ echo 0 > "/proc/sys/net/ipv4/conf/${l3_dev}/rp_filter" 2>/dev/null || true
 
 ip route replace 224.0.0.0/4 dev "$l3_dev" 2>/dev/null || true
 ip route replace 121.60.0.0/16 dev "$l3_dev" 2>/dev/null || true
+ip route replace 116.210.0.0/16 dev "$l3_dev" 2>/dev/null || true
 if [ -f /etc/iptv-routes.conf ]; then
 	while read -r cidr; do
 		case "$cidr" in
@@ -37,6 +38,20 @@ if [ -f /etc/iptv-routes.conf ]; then
 			*) ip route replace "$cidr" dev "$l3_dev" 2>/dev/null || true ;;
 		esac
 	done < /etc/iptv-routes.conf
+fi
+if [ -f /etc/iptv-stb-ip.conf ]; then
+	ip route replace default dev "$l3_dev" table 100 2>/dev/null || true
+	while read -r stb_ip; do
+		case "$stb_ip" in
+			''|'#'*) continue ;;
+			*)
+				ip rule del from "${stb_ip}/32" to 192.168.0.0/16 table main 2>/dev/null || true
+				ip rule del from "${stb_ip}/32" table 100 2>/dev/null || true
+				ip rule add from "${stb_ip}/32" to 192.168.0.0/16 table main pref 99 2>/dev/null || true
+				ip rule add from "${stb_ip}/32" table 100 pref 100 2>/dev/null || true
+				;;
+		esac
+	done < /etc/iptv-stb-ip.conf
 fi
 
 if [ "$(uci -q get udpxy.@udpxy[0].disabled 2>/dev/null)" = "0" ] && [ -x /etc/init.d/udpxy ]; then
