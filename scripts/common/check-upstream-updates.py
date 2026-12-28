@@ -326,11 +326,24 @@ def get_active_workflow_names(repo):
                 continue
             data = json.loads(r.stdout)
             for run in data.get("workflow_runs", []):
-                if str(run.get("id", "")) == cur_run_id:
+                rid = str(run.get("id", ""))
+                if rid == cur_run_id:
                     continue
                 nm = run.get("name", "")
                 if nm:
                     names.append(nm)
+                if "智能巡检" in nm and rid:
+                    try:
+                        jr = subprocess.run(
+                            ["gh", "api", f"repos/{repo}/actions/runs/{rid}/jobs?per_page=30"],
+                            capture_output=True, text=True, timeout=15, check=False,
+                        )
+                        if jr.returncode == 0 and jr.stdout.strip():
+                            for job in json.loads(jr.stdout).get("jobs", []):
+                                if job.get("status") in ("in_progress", "queued") and job.get("name"):
+                                    names.append(job["name"])
+                    except Exception:
+                        pass
         except Exception:
             pass
     return names

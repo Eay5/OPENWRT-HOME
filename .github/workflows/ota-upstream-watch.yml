@@ -2,7 +2,11 @@ name: "🔍 智能巡检自动编译 (全8版)"
 
 on:
   schedule:
-    - cron: "37 * * * *" # 每小时第 37 分巡检上游内核与核心组件（避开整点/刻钟高峰，耗时约 3~5 秒，内置五重防重保护）
+    # 每 1.5 小时（90 分钟）错峰巡检一次（避开整点/半点/刻钟高峰，每天固定 16 次）
+    # 北京时间：02:13 / 05:13 / 08:13 / 11:13 / 14:13 / 17:13 / 20:13 / 23:13
+    - cron: "13 0,3,6,9,12,15,18,21 * * *"
+    # 北京时间：00:43 / 03:43 / 06:43 / 09:43 / 12:43 / 15:43 / 18:43 / 21:43
+    - cron: "43 1,4,7,10,13,16,19,22 * * *"
   workflow_dispatch:
     inputs:
       force_all:
@@ -20,10 +24,6 @@ on:
         required: false
         default: "ubuntu-24.04"
 
-concurrency:
-  group: ota-upstream-watch-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: write
   actions: write
@@ -32,6 +32,9 @@ jobs:
   check:
     name: "巡检上游内核与核心组件"
     runs-on: ubuntu-latest
+    concurrency:
+      group: ota-upstream-watch-check-${{ github.ref }}
+      cancel-in-progress: false
     outputs:
       core_618: ${{ steps.scan.outputs.core_618 }}
       proxy_618: ${{ steps.scan.outputs.proxy_618 }}
@@ -56,11 +59,11 @@ jobs:
         run: |
           python3 scripts/common/check-upstream-updates.py
 
-      - name: Cleanup old watch runs (keep newest 12)
+      - name: Cleanup old watch runs (keep newest 24)
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP_RUNS: 12
+          KEEP_RUNS: 24
         run: |
           python3 -c '
           import json, os, subprocess
