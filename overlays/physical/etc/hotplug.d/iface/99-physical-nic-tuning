@@ -1,11 +1,56 @@
 #!/bin/sh
 # 6 网口物理机接口热插拔续保钩子：
-# 仅对新建/重连接口拉高 txqueuelen 至 4096（尤其是 pppoe-wan 默认仅 3）。
+# 1. 仅对新建/重连接口拉高 txqueuelen 至 4096（尤其是 pppoe-wan 默认仅 3）；
+# 2. 为 PPPoE 虚拟接口 rx-0 开启全核 RPS 与 32768 RFS 流表，防止首次拨号或重拨后退回单核软中断热点。
 # 严禁在 ifup 热插拔中执行 ethtool -G/-A，避免触发 Intel igc 网卡重置引发 Link Down/Up 死循环。
 [ "$ACTION" = "ifup" ] || exit 0
+
+get_cpu_count() {
+	local count
+	count="$(nproc 2>/dev/null || true)"
+	case "$count" in
+		''|*[!0-9]*) count="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)" ;;
+	esac
+	case "$count" in
+		''|*[!0-9]*|0) count=1 ;;
+	esac
+	echo "$count"
+}
+
+build_cpu_mask() {
+	local count="$1"
+	local chunk_hex
+	local mask=""
+	while [ "$count" -gt 0 ]; do
+		if [ "$count" -ge 32 ]; then
+			chunk_hex="ffffffff"
+			count=$((count - 32))
+		else
+			chunk_hex="$(printf '%x' $(((1 << count) - 1)))"
+			count=0
+		fi
+		if [ -n "$mask" ]; then
+			mask="${chunk_hex},${mask}"
+		else
+			mask="$chunk_hex"
+		fi
+	done
+	echo "$mask"
+}
 
 for d in /sys/class/net/eth* /sys/class/net/br-* /sys/class/net/pppoe*; do
 	[ -d "$d" ] || continue
 	ip link set dev "${d##*/}" txqueuelen 4096 >/dev/null 2>&1 || true
 done
+
+cpu_count="$(get_cpu_count)"
+if [ "$cpu_count" -gt 1 ]; then
+	cpu_mask="$(build_cpu_mask "$cpu_count")"
+	sysctl -w net.core.rps_sock_flow_entries=32768 >/dev/null 2>&1 || true
+	for q in /sys/class/net/pppoe*/queues/rx-0; do
+		[ -d "$q" ] || continue
+		[ -f "$q/rps_cpus" ] && echo "$cpu_mask" > "$q/rps_cpus" 2>/dev/null || true
+		[ -f "$q/rps_flow_cnt" ] && echo 32768 > "$q/rps_flow_cnt" 2>/dev/null || true
+	done
+fi
 exit 0

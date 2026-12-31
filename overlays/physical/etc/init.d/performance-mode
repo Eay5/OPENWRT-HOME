@@ -222,7 +222,7 @@ apply_sysctl_tweaks() {
 	sysctl -w net.ipv4.tcp_fin_timeout=15 >/dev/null 2>&1 || true
 	sysctl -w net.ipv4.tcp_keepalive_time=300 >/dev/null 2>&1 || true
 	sysctl -w net.core.netdev_max_backlog=16384 >/dev/null 2>&1 || true
-	sysctl -w net.core.netdev_budget=600 >/dev/null 2>&1 || true
+	sysctl -w net.core.netdev_budget=1200 >/dev/null 2>&1 || true
 	sysctl -w net.core.netdev_budget_usecs=8000 >/dev/null 2>&1 || true
 	sysctl -w net.core.gro_normal_batch=8 >/dev/null 2>&1 || true
 	sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
